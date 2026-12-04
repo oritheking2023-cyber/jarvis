@@ -12,7 +12,7 @@ import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 /** Jarvis's brain: a free Groq AI model that can use tools (alarms, timers, apps...). */
-class Brain(private val prefs: Prefs, private val actions: Actions) {
+class Brain(private val prefs: Prefs, private val actions: Actions, private val local: LocalBrain) {
 
     private val http = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -22,6 +22,15 @@ class Brain(private val prefs: Prefs, private val actions: Actions) {
     private val history = ArrayList<JSONObject>()
 
     fun ask(text: String): String {
+        if (!prefs.hasGroq) return local.ask(text)
+        return try {
+            askGroq(text)
+        } catch (e: java.io.IOException) {
+            local.ask(text) // no internet: still handle alarms, timers, apps
+        }
+    }
+
+    private fun askGroq(text: String): String {
         val messages = JSONArray()
         messages.put(JSONObject().put("role", "system").put("content", systemPrompt()))
         history.forEach { messages.put(it) }

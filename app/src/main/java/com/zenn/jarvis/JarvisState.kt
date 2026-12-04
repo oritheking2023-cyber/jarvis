@@ -47,8 +47,6 @@ object Errors {
             e is ApiException && e.code == 402 ->
                 "Your ${e.service} account is out of credits, sir."
             e is ApiException -> "${e.service} had a problem, error ${e.code}."
-            name.contains("Activation") || name.contains("InvalidArgument") ->
-                "Picovoice didn't accept the key, sir. Please check it in Settings."
             e is java.net.UnknownHostException || e is java.net.SocketTimeoutException || e is java.io.IOException ->
                 "I can't reach the internet right now, sir."
             else -> "Something went wrong, sir: ${e.message ?: name}"

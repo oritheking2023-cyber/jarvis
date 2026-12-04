@@ -43,7 +43,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
-    // Picovoice: "Jarvis" wake word + recognizing your voice
-    implementation("ai.picovoice:porcupine-android:4.0.2")
-    implementation("ai.picovoice:eagle-android:3.0.2")
+    // Vosk: free offline speech recognition ("Jarvis" wake word + commands, no key needed)
+    implementation("com.alphacephei:vosk-android:0.3.75")
+    implementation("net.java.dev.jna:jna:5.18.1@aar")
 }

@@ -80,7 +80,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val prefs = Prefs(this)
         Notifications.cancelBootReminder(this)
-        if (prefs.enabled && prefs.hasKeys && Perms.hasMic(this)) JarvisService.start(this)
+        if (prefs.enabled && Perms.hasMic(this)) JarvisService.start(this)
 
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Cyan, background = Color.Black, surface = Panel)) {
@@ -89,12 +89,7 @@ class MainActivity : ComponentActivity() {
                     BackHandler(enabled = screen != "home") { screen = "home" }
                     when (screen) {
                         "settings" -> SettingsScreen(onDone = { screen = "home" })
-                        "voice" -> EnrollScreen(onDone = { screen = "home" })
-                        else -> HomeScreen(
-                            resumeTick,
-                            onSettings = { screen = "settings" },
-                            onVoice = { screen = "voice" }
-                        )
+                        else -> HomeScreen(resumeTick, onSettings = { screen = "settings" })
                     }
                 }
             }
@@ -129,7 +124,7 @@ object Perms {
 
 @SuppressLint("BatteryLife")
 @Composable
-fun HomeScreen(tick: Int, onSettings: () -> Unit, onVoice: () -> Unit) {
+fun HomeScreen(tick: Int, onSettings: () -> Unit) {
     val ctx = LocalContext.current
     val prefs = remember { Prefs(ctx) }
     val status by JarvisState.status.collectAsState()
@@ -143,7 +138,6 @@ fun HomeScreen(tick: Int, onSettings: () -> Unit, onVoice: () -> Unit) {
     val mic = remember(t) { Perms.hasMic(ctx) && Perms.hasNotifications(ctx) }
     val overlay = remember(t) { Perms.hasOverlay(ctx) }
     val battery = remember(t) { Perms.ignoresBattery(ctx) }
-    val keys = remember(t) { prefs.hasKeys }
     val on = status != JarvisState.Status.OFF
 
     Column(
@@ -174,15 +168,14 @@ fun HomeScreen(tick: Int, onSettings: () -> Unit, onVoice: () -> Unit) {
         }
 
         // One-time setup checklist
-        if (!keys || !mic || !overlay || !battery) {
+        if (!mic || !overlay || !battery) {
             Spacer(Modifier.height(16.dp))
             Text("Setup", color = Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth())
-            SetupItem("1. Add your keys", keys, onSettings)
-            SetupItem("2. Allow microphone & notifications", mic) { launcher.launch(Perms.runtime) }
-            SetupItem("3. Allow \"Display over other apps\" (for alarms & opening apps)", overlay) {
+            SetupItem("1. Allow microphone & notifications", mic) { launcher.launch(Perms.runtime) }
+            SetupItem("2. Allow \"Display over other apps\" (for alarms & opening apps)", overlay) {
                 ctx.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${ctx.packageName}")))
             }
-            SetupItem("4. Let Jarvis run in the background", battery) {
+            SetupItem("3. Let Jarvis run in the background", battery) {
                 ctx.startActivity(
                     Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${ctx.packageName}"))
                 )
@@ -194,7 +187,6 @@ fun HomeScreen(tick: Int, onSettings: () -> Unit, onVoice: () -> Unit) {
             onClick = {
                 when {
                     on -> { prefs.enabled = false; JarvisService.stop(ctx) }
-                    !prefs.hasKeys -> onSettings()
                     !Perms.hasMic(ctx) -> launcher.launch(Perms.runtime)
                     else -> {
                         JarvisState.error.value = null
@@ -207,10 +199,7 @@ fun HomeScreen(tick: Int, onSettings: () -> Unit, onVoice: () -> Unit) {
             colors = ButtonDefaults.buttonColors(containerColor = if (on) Panel else Cyan, contentColor = if (on) Cyan else Color.Black)
         ) { Text(if (on) "Put Jarvis to sleep" else "Wake Jarvis", fontSize = 16.sp) }
 
-        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = onSettings, modifier = Modifier.weight(1f)) { Text("Settings") }
-            OutlinedButton(onClick = onVoice, modifier = Modifier.weight(1f)) { Text("My voice") }
-        }
+        OutlinedButton(onClick = onSettings, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) { Text("Settings") }
 
         if (on) {
             Text(
@@ -257,14 +246,11 @@ fun SettingsScreen(onDone: () -> Unit) {
     val ctx = LocalContext.current
     val prefs = remember { Prefs(ctx) }
     var name by remember { mutableStateOf(prefs.userName) }
-    var pv by remember { mutableStateOf(prefs.picovoiceKey) }
     var groq by remember { mutableStateOf(prefs.groqKey) }
     var groqModel by remember { mutableStateOf(prefs.groqModel) }
     var eleven by remember { mutableStateOf(prefs.elevenKey) }
     var voice by remember { mutableStateOf(prefs.elevenVoiceId) }
     var elevenModel by remember { mutableStateOf(prefs.elevenModel) }
-    var onlyMe by remember { mutableStateOf(prefs.onlyMyVoice) }
-    val hasProfile = remember { prefs.voiceProfile != null }
 
     Column(
         Modifier.fillMaxSize().systemBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(20.dp)
@@ -274,13 +260,11 @@ fun SettingsScreen(onDone: () -> Unit) {
 
         Field("Your name", name) { name = it }
 
-        Section("Wake word + your voice (Picovoice)")
-        Field("Picovoice AccessKey", pv, secret = true) { pv = it }
-        Hint("Free: sign up at console.picovoice.ai and copy your AccessKey.")
+        Hint("Jarvis works with no keys: alarms, timers, opening apps, time, battery and remembering things all run free on your phone.")
 
-        Section("Brain + hearing (Groq)")
+        Section("Smarter answers (Groq, optional, free)")
         Field("Groq API key", groq, secret = true) { groq = it }
-        Hint("Free: console.groq.com → API Keys → Create API Key.")
+        Hint("Lets Jarvis answer any question and understand Hebrew. Free at console.groq.com/keys → Create API Key.")
         Field("Groq model", groqModel) { groqModel = it }
 
         Section("Voice (ElevenLabs, optional)")
@@ -290,27 +274,15 @@ fun SettingsScreen(onDone: () -> Unit) {
         Hint("Pick a voice in ElevenLabs → Voices, add it to My Voices, then copy its ID here.")
         Field("Voice model", elevenModel) { elevenModel = it }
 
-        Section("Only my voice")
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Switch(checked = onlyMe, onCheckedChange = { onlyMe = it }, enabled = hasProfile)
-            Spacer(Modifier.size(12.dp))
-            Text(
-                if (hasProfile) "Jarvis ignores other people" else "Record your voice first (My voice button)",
-                color = Gray, fontSize = 14.sp
-            )
-        }
-
         Spacer(Modifier.height(24.dp))
         Button(
             onClick = {
                 prefs.userName = name
-                prefs.picovoiceKey = pv
                 prefs.groqKey = groq
                 prefs.groqModel = groqModel
                 prefs.elevenKey = eleven
                 prefs.elevenVoiceId = voice
                 prefs.elevenModel = elevenModel
-                prefs.onlyMyVoice = onlyMe && hasProfile
                 JarvisState.error.value = null
                 if (JarvisState.status.value != JarvisState.Status.OFF) JarvisService.restart(ctx)
                 onDone()
@@ -345,105 +317,4 @@ private fun Field(label: String, value: String, secret: Boolean = false, onChang
         visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
     )
-}
-
-// ---------------------------------------------------------------- Voice enrollment
-
-@Composable
-fun EnrollScreen(onDone: () -> Unit) {
-    val ctx = LocalContext.current
-    val prefs = remember { Prefs(ctx) }
-    val scope = rememberCoroutineScope()
-    var progress by remember { mutableFloatStateOf(0f) }
-    var state by remember { mutableStateOf("idle") } // idle, recording, done
-    var msg by remember { mutableStateOf("") }
-    var job by remember { mutableStateOf<Job?>(null) }
-    var hasProfile by remember { mutableStateOf(prefs.voiceProfile != null) }
-
-    DisposableEffect(Unit) { onDispose { job?.cancel() } }
-
-    Column(
-        Modifier.fillMaxSize().systemBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp)
-    ) {
-        Text("Teach Jarvis your voice", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(12.dp))
-        Text(
-            "Jarvis will learn what you sound like, so he only answers to you. Go somewhere quiet, tap Start and talk " +
-                "normally until the bar is full (about 20–30 seconds). You can read this out loud:",
-            color = Gray, fontSize = 15.sp
-        )
-        Spacer(Modifier.height(12.dp))
-        Text(
-            "\"Jarvis, it's me, Zenn. Set an alarm for eight in the morning. What's the weather like today? " +
-                "Open YouTube. Remind me to call my friend later. Start a timer for ten minutes. " +
-                "Tell me something interesting about space. How much battery do I have left?\"",
-            color = Color.White, fontSize = 16.sp
-        )
-        Spacer(Modifier.height(20.dp))
-        LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth(), color = Cyan)
-        Text("${progress.toInt()}%", color = Cyan, modifier = Modifier.padding(top = 6.dp))
-        if (msg.isNotEmpty()) Text(msg, color = Color.White, modifier = Modifier.padding(top = 8.dp))
-        Spacer(Modifier.height(16.dp))
-
-        when (state) {
-            "recording" -> OutlinedButton(
-                onClick = { job?.cancel(); state = "idle"; progress = 0f; msg = "Cancelled." },
-                modifier = Modifier.fillMaxWidth()
-            ) { Text("Cancel") }
-
-            "done" -> Button(
-                onClick = onDone, modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(containerColor = Cyan, contentColor = Color.Black)
-            ) { Text("Done") }
-
-            else -> Button(
-                onClick = {
-                    when {
-                        prefs.picovoiceKey.isBlank() -> msg = "Add your Picovoice key in Settings first."
-                        !Perms.hasMic(ctx) -> msg = "Allow the microphone first (on the main screen)."
-                        else -> {
-                            state = "recording"; progress = 0f; msg = "Listening… keep talking."
-                            job = scope.launch {
-                                val wasOn = JarvisState.status.value != JarvisState.Status.OFF
-                                try {
-                                    if (wasOn) {
-                                        JarvisService.stop(ctx)
-                                        withTimeoutOrNull(4000) {
-                                            while (JarvisState.status.value != JarvisState.Status.OFF) delay(100)
-                                        }
-                                    }
-                                    val bytes = VoiceEnroller.enroll(ctx, prefs.picovoiceKey) { progress = it }
-                                    prefs.voiceProfile = bytes
-                                    prefs.onlyMyVoice = true
-                                    hasProfile = true
-                                    state = "done"
-                                    msg = "Got it, sir. I'll only answer to you now."
-                                } catch (e: CancellationException) {
-                                    throw e
-                                } catch (e: Exception) {
-                                    state = "idle"
-                                    msg = Errors.friendly(e)
-                                } finally {
-                                    if (wasOn) JarvisService.start(ctx.applicationContext)
-                                }
-                            }
-                        }
-                    }
-                },
-                modifier = Modifier.fillMaxWidth().height(50.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Cyan, contentColor = Color.Black)
-            ) { Text(if (hasProfile) "Record again" else "Start") }
-        }
-
-        if (hasProfile && state == "idle") {
-            TextButton(onClick = {
-                prefs.voiceProfile = null
-                prefs.onlyMyVoice = false
-                hasProfile = false
-                msg = "Voice profile deleted. Jarvis will answer anyone again."
-                if (JarvisState.status.value != JarvisState.Status.OFF) JarvisService.restart(ctx)
-            }) { Text("Delete my voice profile", color = Color(0xFFFF7070)) }
-        }
-        TextButton(onClick = onDone) { Text("Back", color = Gray) }
-    }
 }

@@ -10,11 +10,10 @@ import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
-import ai.picovoice.porcupine.Porcupine
 
 /**
  * Runs in the background with a small notification, listening for "Jarvis".
- * Flow: wake word -> record your command -> (check it's you) -> speech to text -> brain -> speak.
+ * Flow: wake word -> record your command -> speech to text -> brain -> speak. All free.
  */
 class JarvisService : Service() {
 
@@ -95,54 +94,42 @@ class JarvisService : Service() {
 
     private fun runLoop() {
         val sp = speech ?: return
-        var porcupine: Porcupine? = null
         var rec: AudioRecord? = null
-        var voiceId: VoiceId? = null
+        var wake: org.vosk.Recognizer? = null
         try {
             JarvisState.error.value = null
-            val key = prefs.picovoiceKey
-            if (key.isBlank()) throw SetupException("Add your Picovoice key in Settings first, sir.")
-            if (prefs.groqKey.isBlank()) throw SetupException("Add your Groq key in Settings first, sir.")
+            val sampleRate = 16000
+            JarvisState.status.value = JarvisState.Status.THINKING
+            val w = VoskModels.wakeRecognizer(applicationContext, sampleRate)
+            wake = w
 
-            val wake = Porcupine.Builder()
-                .setAccessKey(key)
-                .setKeyword(Porcupine.BuiltInKeyword.JARVIS)
-                .setSensitivity(0.65f)
-                .build(applicationContext)
-            porcupine = wake
-
-            val profile = prefs.voiceProfile
-            if (prefs.onlyMyVoice && profile != null) {
-                voiceId = try {
-                    VoiceId.create(applicationContext, key, profile)
-                } catch (e: Exception) {
-                    JarvisState.add("system", "Voice check is off for now: ${Errors.friendly(e)}")
-                    null
-                }
-            }
-
-            val brain = Brain(prefs, Actions(applicationContext, prefs))
-            val frameLen = wake.frameLength
-            val sampleRate = wake.sampleRate
+            val actions = Actions(applicationContext, prefs)
+            val brain = Brain(prefs, actions, LocalBrain(applicationContext, prefs, actions))
             val r = Audio.openRecorder(sampleRate)
             rec = r
             r.startRecording()
             JarvisState.status.value = JarvisState.Status.LISTENING
 
-            val frame = ShortArray(frameLen)
+            val frame = ShortArray(1024)
             var noise = 300.0
             while (running) {
-                val n = r.read(frame, 0, frameLen)
+                val n = r.read(frame, 0, frame.size)
                 if (n < 0) throw IllegalStateException("the microphone stopped working (code $n)")
-                if (n != frameLen) continue
+                if (n == 0) continue
                 val loud = Audio.rms(frame, n)
                 if (loud < noise * 3) noise = noise * 0.97 + loud * 0.03
                 JarvisState.level.value = Audio.level(loud) * 0.6f
 
-                val heardJarvis = wake.process(frame) >= 0
+                val heardJarvis = if (w.acceptWaveForm(frame, n)) {
+                    VoskModels.heardWake(w.result, "text")
+                } else {
+                    VoskModels.heardWake(w.partialResult, "partial")
+                }
                 if (heardJarvis || JarvisState.takeManualTrigger()) {
-                    handleCommand(r, sampleRate, noise, sp, brain, voiceId)
+                    w.reset()
+                    handleCommand(r, sampleRate, noise, sp, brain)
                     Audio.drain(r)
+                    w.reset()
                     if (running) JarvisState.status.value = JarvisState.Status.LISTENING
                 }
             }
@@ -155,33 +142,17 @@ class JarvisService : Service() {
         } finally {
             try { rec?.stop() } catch (_: Exception) {}
             rec?.release()
-            try { porcupine?.delete() } catch (_: Exception) {}
-            voiceId?.close()
+            try { wake?.close() } catch (_: Exception) {}
             JarvisState.level.value = 0f
         }
     }
 
-    private fun handleCommand(
-        rec: AudioRecord, sampleRate: Int, noise: Double,
-        sp: Speech, brain: Brain, voiceId: VoiceId?
-    ) {
+    private fun handleCommand(rec: AudioRecord, sampleRate: Int, noise: Double, sp: Speech, brain: Brain) {
         try {
             JarvisState.status.value = JarvisState.Status.HEARING
             sp.chime()
             Audio.drain(rec)
             val pcm = Audio.recordCommand(rec, sampleRate, noise) { running } ?: return
-
-            if (voiceId != null) {
-                val s = voiceId.score(pcm)
-                if (s < 0f) {
-                    JarvisState.add("system", "Couldn't hear enough to check it was you. Try again a bit louder.")
-                    return
-                }
-                if (s < VoiceId.THRESHOLD) {
-                    JarvisState.add("system", "Ignored a voice that didn't sound like you.")
-                    return
-                }
-            }
 
             JarvisState.status.value = JarvisState.Status.THINKING
             val text = sp.transcribe(pcm, sampleRate)

@@ -23,6 +23,14 @@ jobs:
         with:
           gradle-version: '8.11.1'
 
+      - name: Add offline speech model (free, no key)
+        run: |
+          curl -L --fail -o model.zip https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip
+          unzip -q model.zip
+          mkdir -p app/src/main/assets
+          rm -rf app/src/main/assets/model
+          mv vosk-model-small-en-us-0.15 app/src/main/assets/model
+
       - name: Build APK
         run: gradle assembleDebug --stacktrace
 

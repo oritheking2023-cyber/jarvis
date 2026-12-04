@@ -1,7 +1,6 @@
 package com.zenn.jarvis
 
 import android.content.Context
-import android.util.Base64
 import org.json.JSONArray
 
 /** Everything Jarvis saves on the phone: your keys, settings and memories. */
@@ -14,10 +13,6 @@ class Prefs(ctx: Context) {
     var userName: String
         get() = str("name", "Zenn")
         set(v) = put("name", v)
-
-    var picovoiceKey: String
-        get() = str("pv")
-        set(v) = put("pv", v)
 
     var groqKey: String
         get() = str("groq")
@@ -39,25 +34,13 @@ class Prefs(ctx: Context) {
         get() = str("eleven_model", DEFAULT_ELEVEN_MODEL)
         set(v) = put("eleven_model", v)
 
-    var onlyMyVoice: Boolean
-        get() = p.getBoolean("only_me", false)
-        set(v) = p.edit().putBoolean("only_me", v).apply()
-
     /** True while you want Jarvis running (so it comes back after a restart). */
     var enabled: Boolean
         get() = p.getBoolean("enabled", false)
         set(v) = p.edit().putBoolean("enabled", v).apply()
 
-    var voiceProfile: ByteArray?
-        get() = p.getString("voice_profile", null)?.let {
-            try { Base64.decode(it, Base64.NO_WRAP) } catch (e: Exception) { null }
-        }
-        set(v) {
-            if (v == null) p.edit().remove("voice_profile").apply()
-            else p.edit().putString("voice_profile", Base64.encodeToString(v, Base64.NO_WRAP)).apply()
-        }
-
-    val hasKeys: Boolean get() = picovoiceKey.isNotBlank() && groqKey.isNotBlank()
+    /** Groq is optional now: without it Jarvis uses its free offline brain. */
+    val hasGroq: Boolean get() = groqKey.isNotBlank()
 
     var memories: List<String>
         get() = try {

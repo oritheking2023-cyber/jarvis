@@ -49,6 +49,15 @@ class Speech(private val ctx: Context, private val prefs: Prefs) {
     }
 
     fun transcribe(pcm: ShortArray, sampleRate: Int): String {
+        if (!prefs.hasGroq) return VoskModels.transcribe(ctx, pcm, sampleRate)
+        return try {
+            transcribeGroq(pcm, sampleRate)
+        } catch (e: java.io.IOException) {
+            VoskModels.transcribe(ctx, pcm, sampleRate)
+        }
+    }
+
+    private fun transcribeGroq(pcm: ShortArray, sampleRate: Int): String {
         val wav = Audio.toWav(pcm, sampleRate)
         val body = MultipartBody.Builder().setType(MultipartBody.FORM)
             .addFormDataPart("model", "whisper-large-v3-turbo")
