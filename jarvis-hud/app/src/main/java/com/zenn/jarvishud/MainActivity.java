@@ -2,8 +2,13 @@ package com.zenn.jarvishud;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.ContentValues;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.os.Environment;
+import android.provider.MediaStore;
+import android.util.Base64;
 import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Bundle;
@@ -31,6 +36,8 @@ import org.json.JSONObject;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.List;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
@@ -50,6 +57,71 @@ public class MainActivity extends Activity {
     private boolean wantListening = false;
     private boolean speaking = false;
     private final Handler main = new Handler(Looper.getMainLooper());
+    private OutputStream saveOut;
+    private Uri saveUri;
+
+    private static final Map<String, String[]> KNOWN = new HashMap<>();
+    static {
+        KNOWN.put("youtube", new String[]{"com.google.android.youtube"});
+        KNOWN.put("tiktok", new String[]{"com.zhiliaoapp.musically", "com.ss.android.ugc.trill", "com.zhiliaoapp.musically.go"});
+        KNOWN.put("instagram", new String[]{"com.instagram.android"});
+        KNOWN.put("whatsapp", new String[]{"com.whatsapp", "com.whatsapp.w4b"});
+        KNOWN.put("spotify", new String[]{"com.spotify.music"});
+        KNOWN.put("netflix", new String[]{"com.netflix.mediaclient"});
+        KNOWN.put("discord", new String[]{"com.discord"});
+        KNOWN.put("chrome", new String[]{"com.android.chrome"});
+        KNOWN.put("gmail", new String[]{"com.google.android.gm"});
+        KNOWN.put("maps", new String[]{"com.google.android.apps.maps"});
+        KNOWN.put("googlemaps", new String[]{"com.google.android.apps.maps"});
+        KNOWN.put("snapchat", new String[]{"com.snapchat.android"});
+        KNOWN.put("telegram", new String[]{"org.telegram.messenger"});
+        KNOWN.put("facebook", new String[]{"com.facebook.katana"});
+        KNOWN.put("twitter", new String[]{"com.twitter.android"});
+        KNOWN.put("x", new String[]{"com.twitter.android"});
+        KNOWN.put("roblox", new String[]{"com.roblox.client"});
+        KNOWN.put("claude", new String[]{"com.anthropic.claude"});
+        KNOWN.put("chatgpt", new String[]{"com.openai.chatgpt"});
+        KNOWN.put("capcut", new String[]{"com.lemon.lvoverseas"});
+        KNOWN.put("youtubemusic", new String[]{"com.google.android.apps.youtube.music"});
+        KNOWN.put("playstore", new String[]{"com.android.vending"});
+        KNOWN.put("googleplay", new String[]{"com.android.vending"});
+        KNOWN.put("waze", new String[]{"com.waze"});
+        KNOWN.put("google", new String[]{"com.google.android.googlequicksearchbox"});
+        KNOWN.put("photos", new String[]{"com.google.android.apps.photos"});
+        KNOWN.put("gallery", new String[]{"com.google.android.apps.photos", "com.sec.android.gallery3d", "com.miui.gallery"});
+    }
+
+    private static String norm(String x) { return x == null ? "" : x.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", ""); }
+
+    private boolean launchPackage(String pkg) {
+        Intent li = getPackageManager().getLaunchIntentForPackage(pkg);
+        if (li == null) return false;
+        li.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        main.post(() -> { try { startActivity(li); } catch (Exception ignored) {} });
+        return true;
+    }
+
+    private boolean openAppByName(String name) {
+        String q = norm(name).replaceAll("^(the|my)", "").replaceAll("app$", "");
+        if (q.isEmpty()) return false;
+        if (q.equals("camera")) { main.post(() -> { try { startActivity(new Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)); } catch (Exception ignored) {} }); return true; }
+        if (q.equals("settings")) { main.post(() -> { try { startActivity(new Intent(android.provider.Settings.ACTION_SETTINGS)); } catch (Exception ignored) {} }); return true; }
+        String[] pk = KNOWN.get(q);
+        if (pk != null) for (String p : pk) if (launchPackage(p)) return true;
+        PackageManager pm = getPackageManager();
+        Intent m = new Intent(Intent.ACTION_MAIN);
+        m.addCategory(Intent.CATEGORY_LAUNCHER);
+        List<ResolveInfo> apps = pm.queryIntentActivities(m, 0);
+        ResolveInfo best = null;
+        int bestScore = 0;
+        for (ResolveInfo ri : apps) {
+            String label = norm(ri.loadLabel(pm).toString());
+            if (label.isEmpty()) continue;
+            int score = label.equals(q) ? 4 : label.startsWith(q) ? 3 : label.contains(q) ? 2 : (q.length() > 3 && q.contains(label) && label.length() > 2) ? 1 : 0;
+            if (score > bestScore) { best = ri; bestScore = score; }
+        }
+        return best != null && launchPackage(best.activityInfo.packageName);
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -250,6 +322,68 @@ public class MainActivity extends Activity {
             });
         }
         @JavascriptInterface public void openUrl(String url) { main.post(() -> openExternal(url)); }
+
+        @JavascriptInterface public boolean openApp(String name) { return openAppByName(name); }
+
+        @JavascriptInterface public void copy(String text) {
+            main.post(() -> {
+                android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("caption", text));
+            });
+        }
+
+        @JavascriptInterface public boolean youtubeSearch(String query) {
+            Intent i = new Intent(Intent.ACTION_SEARCH);
+            i.setPackage("com.google.android.youtube");
+            i.putExtra("query", query);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            if (getPackageManager().getLaunchIntentForPackage("com.google.android.youtube") == null) return false;
+            main.post(() -> { try { startActivity(i); } catch (Exception e) { openExternal("https://www.youtube.com/results?search_query=" + Uri.encode(query)); } });
+            return true;
+        }
+
+        // ----- save a video made in the studio into the phone gallery (Movies/Jarvis) -----
+        @JavascriptInterface public boolean saveBegin(String filename, String mime) {
+            try {
+                ContentValues v = new ContentValues();
+                v.put(MediaStore.Video.Media.DISPLAY_NAME, filename);
+                v.put(MediaStore.Video.Media.MIME_TYPE, mime);
+                v.put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/Jarvis");
+                saveUri = getContentResolver().insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, v);
+                saveOut = getContentResolver().openOutputStream(saveUri);
+                return saveOut != null;
+            } catch (Exception e) { return false; }
+        }
+        @JavascriptInterface public boolean saveChunk(String b64) {
+            try { saveOut.write(Base64.decode(b64, Base64.DEFAULT)); return true; } catch (Exception e) { return false; }
+        }
+        @JavascriptInterface public String saveEnd() {
+            try { saveOut.close(); saveOut = null; return saveUri.toString(); } catch (Exception e) { return ""; }
+        }
+
+        // ----- send the saved video straight into TikTok / YouTube / Instagram -----
+        @JavascriptInterface public boolean shareVideo(String uri, String app) {
+            String[] pkgs;
+            String a = norm(app);
+            if (a.equals("tiktok")) pkgs = KNOWN.get("tiktok");
+            else if (a.equals("youtube")) pkgs = KNOWN.get("youtube");
+            else if (a.equals("instagram")) pkgs = KNOWN.get("instagram");
+            else pkgs = new String[0];
+            Intent s = new Intent(Intent.ACTION_SEND);
+            s.setType("video/*");
+            s.putExtra(Intent.EXTRA_STREAM, Uri.parse(uri));
+            s.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            for (String p : pkgs) {
+                if (getPackageManager().getLaunchIntentForPackage(p) != null) {
+                    s.setPackage(p);
+                    main.post(() -> { try { startActivity(s); } catch (Exception e) { startActivity(Intent.createChooser(new Intent(s).setPackage(null), "Post video")); } });
+                    return true;
+                }
+            }
+            if (pkgs.length > 0) return false;
+            main.post(() -> startActivity(Intent.createChooser(s, "Share video").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)));
+            return true;
+        }
     }
 
     @Override
