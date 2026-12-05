@@ -372,15 +372,17 @@ async function research(q){
 function sysPrompt(ctx){return `You are J.A.R.V.I.S., the witty, calm, loyal AI assistant from Iron Man. Address the user as "${cfg.name}". You know everything: always give a direct, specific, confident answer — never refuse an ordinary question and never say you can't browse. Keep it to 1-4 short spoken sentences unless he asks for detail; no markdown, no lists, no URLs. Right now it is ${new Date().toString()}. The user runs an AI content farm (short faceless videos for TikTok, YouTube Shorts and Instagram Reels); help with ideas, hooks and captions when asked.`+
   (ctx?`\n\nLIVE INFORMATION JUST PULLED FROM THE INTERNET (this is current and more reliable than your training — base your answer on it; if it doesn't cover the question, answer from your own knowledge):\n${ctx}`:'')}
 
+let aiNextOk=0;
+function aiWaitUI(sec){setStatus(`FREE AI COOLING DOWN — ${sec}s`);if($('studio').style.display==='flex'&&making)$('sStatus').textContent=`The free AI allows one answer every 45 seconds — ready in ${sec}s…`}
 async function callAI(msgs){
-  // free, no-key AI (Pollinations). Try chat endpoint, then simple endpoint, with one retry.
-  for(let attempt=0;attempt<2;attempt++){
-    try{const r=await withTimeout(fetch('https://text.pollinations.ai/openai',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'openai',messages:msgs,seed:Math.floor(Math.random()*1e9)})}),25000);
-      if(r.ok){const j=await r.json();const a=j?.choices?.[0]?.message?.content;if(a)return a}}catch(e){}
-    try{const last=msgs[msgs.length-1].content;if(typeof last!=='string')throw 0;
-      const r=await withTimeout(fetch(`https://text.pollinations.ai/${enc(last)}?model=openai&seed=${Math.floor(Math.random()*1e9)}&system=${enc(msgs[0].content.slice(0,3500))}`),25000);
-      if(r.ok){const a=await r.text();if(a&&!a.startsWith('{'))return a}}catch(e){}
-    await new Promise(r=>setTimeout(r,4000))}
+  // free, no-key AI (Pollinations): 1 answer per 45 s per phone, so wait for the cooldown instead of failing.
+  for(let attempt=0;attempt<3;attempt++){
+    const end=aiNextOk;while(Date.now()<end){aiWaitUI(Math.ceil((end-Date.now())/1000));await new Promise(r=>setTimeout(r,500))}
+    try{const r=await withTimeout(fetch('https://text.pollinations.ai/openai',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'openai',messages:msgs,seed:Math.floor(Math.random()*1e9)})}),45000);
+      if(r.ok){aiNextOk=Date.now()+46000;const j=await r.json();const a=j&&j.choices&&j.choices[0]&&j.choices[0].message&&j.choices[0].message.content;if(a)return a}
+      else if(r.status===402||r.status===429){let sec=45;try{const j=await r.json();const m=String(j&&j.error&&j.error.message||'').match(/after (\d+)/i);if(m)sec=+m[1]}catch(e){}aiNextOk=Date.now()+(sec+1)*1000;continue}
+    }catch(e){}
+    await new Promise(r=>setTimeout(r,3000))}
   return ''}
 
 async function askAI(q){
@@ -577,6 +579,24 @@ function loadThree(){if(window.THREE)return Promise.resolve();if(threeLoading)re
 const SCENES=['street','party','school','gym','court','bedroom','park','store','night'];
 const ACTS=['walk','run','dance','sleep','sit','phone','lift','wave','idle','dribble','none'];
 const TOWN_IDEAS=['saying "I\'m 5 minutes away" teleports you exactly as you are','everyone is trying to get the last slice of pizza','"we have food at home" actually comes true','whatever you type in the group chat happens in real life','saying "I\'ll do it later" freezes time','your phone battery is your health bar','everyone has to obey the neighborhood cat','the ice cream truck only stops for the fastest runner','everyone is scared of the school janitor','lying makes your Roblox head grow bigger','everyone gets 1 Robux every time they say "bro"','the teacher\'s "pop quiz" is a real boss fight','everyone is trying to crack the new girl, except me','your mom saying "5 more minutes" lasts 5 hours','everyone\'s pet is smarter than them'];
+const TL=(text,scene,crowd,hero)=>({text,scene,crowd,hero});
+const TOWN_SAVED=[
+ {title:'In This Town, "I\'m 5 Minutes Away" Teleports You As-Is',caption:'Never say it in the shower.',hashtags:['inthistown','roblox','funny','shorts','fyp'],lines:[
+  TL("In this town, saying I'm 5 minutes away teleports you instantly.",'street','phone','none'),TL("Kevin said it in the shower. Now he's at the party in a towel.",'party','dance','none'),
+  TL("Grandma said it mid-workout. She's stuck lifting at the gym.",'gym','lift','none'),TL('The teacher said it at home. Class starts in her pajamas.','school','wave','none'),
+  TL('Except me.','street','none','idle'),TL("I always say I'm 5 hours away.",'street','none','phone'),TL('Huss. Huss. Huss.','court','none','dribble'),TL('Still late anyway.','bedroom','none','sleep')]},
+ {title:'In This Town, Everyone Is Obsessed With GTA 6... Except Me',caption:'Vice City can wait.',hashtags:['inthistown','gta6','roblox','shorts','funny'],lines:[
+  TL('In this town, everyone is obsessed with GTA 6.','street','phone','none'),TL('The mailman? Talking about GTA 6.','street','walk','none'),
+  TL('The gym bros? Lifting controllers, not weights.','gym','lift','none'),TL('Even the mayor skipped his own party for it.','party','dance','none'),
+  TL('Except me.','court','none','idle'),TL("I'm out here practicing my jump shot.",'court','none','dribble'),TL('Huss. Huss. Huss.','court','none','dribble'),TL("Still haven't made a single basket.",'bedroom','none','sleep')]},
+ {title:'In This Town, Your Phone Battery Is Your Health Bar',caption:'Charge your phone, stay alive.',hashtags:['inthistown','roblox','funny','shorts','fyp'],lines:[
+  TL('In this town, your phone battery is your health bar.','street','phone','none'),TL('Low battery? You walk like a zombie.','street','walk','none'),
+  TL('One percent? Everybody sprints to the store.','store','run','none'),TL('Chargers cost more than houses here.','store','phone','none'),
+  TL('Except me.','park','none','idle'),TL('I never even touch my phone.','park','none','wave'),TL('Huss. Huss. Huss.','park','none','lift'),TL("My phone's been dead since 2019.",'bedroom','none','sleep')]},
+ {title:'In This Town, Everyone Is Trying To Get The Last Slice Of Pizza',caption:'The last slice is a lifestyle.',hashtags:['inthistown','pizza','roblox','shorts','funny'],lines:[
+  TL('In this town, everyone is trying to get the last slice of pizza.','party','dance','none'),TL('The pizza guy? Hiding it in his hat.','street','walk','none'),
+  TL('The gym bros are bench pressing the box.','gym','lift','none'),TL('Even the principal cancelled school to find it.','school','run','none'),
+  TL('Except me.','park','none','idle'),TL('I ordered my own pizza.','park','none','wave'),TL('Huss. Huss. Huss.','court','none','dribble'),TL('It was pineapple.','bedroom','none','sleep')]}];
 async function townPlan(topic){
   const t=String(topic||'').replace(/^in this town\s*/i,'').trim();
   const idea=t||TOWN_IDEAS[Math.floor(Math.random()*TOWN_IDEAS.length)];
@@ -588,7 +608,8 @@ B) a common saying or habit literally comes true (e.g. "In this town, saying 'I'
 Return ONLY JSON: {"title":"In This Town, ... (YouTube Shorts title, max 12 words)","lines":[{"text":"...","scene":"one of ${SCENES.join('|')}","crowd":"one of ${ACTS.join('|')}","hero":"one of ${ACTS.join('|')}"}],"caption":"1-2 punchy lines","hashtags":["5 tags without #"]}
 scene picks the place, crowd is what everyone else does (none when it's just me), hero is what I do.`;
   const a=await callAI([{role:'system',content:'You write viral short-video scripts and reply with JSON only.'},{role:'user',content:prompt}]);
-  const m=(a||'').match(/\{[\s\S]*\}/);if(!m)throw new Error('no script');const p=JSON.parse(m[0]);
+  let p=null;try{const m=(a||'').match(/\{[\s\S]*\}/);if(m)p=JSON.parse(m[0])}catch(e){}
+  if(!p||!Array.isArray(p.lines)||!p.lines.length){p=JSON.parse(JSON.stringify(TOWN_SAVED[Math.floor(Math.random()*TOWN_SAVED.length)]));log('s','Free AI busy — used a saved story')}
   p.lines=(Array.isArray(p.lines)?p.lines:[]).slice(0,10).map(l=>({text:String(l.text||'').trim(),scene:SCENES.includes(l.scene)?l.scene:'street',crowd:ACTS.includes(l.crowd)?l.crowd:'none',hero:ACTS.includes(l.hero)?l.hero:'none'})).filter(l=>l.text);
   if(!p.lines.length)throw new Error('empty');p.title=String(p.title||('In This Town, '+idea)).slice(0,90);return p}
 
@@ -600,9 +621,23 @@ const PANTS=[0x1e88e5,0x37474f,0x2e7d32,0x212121,0x5d4037,0x3949ab,0x8d6e63];
 const HAIRC=[0x3e2723,0x1b1b1b,0xffd54f,0xff7043,0x8d6e63,0xeeeeee,0x7e57c2,0x26c6da,0xec407a];
 const WORDS=['bright','noob','pro','vibes','chill','bacon','yes','lol','fresh','king','queen','gg','hi','cool','zzz','boss'];
 const pick=a=>a[Math.floor(Math.random()*a.length)];
-function randomLook(){return{skin:pick(SKINS),shirt:pick(SHIRTS),pants:pick(PANTS),hairColor:pick(HAIRC),hair:Math.floor(Math.random()*5),word:Math.random()<.65?pick(WORDS):'',face:pick(['smile','smile','grin','smirk']),sleeves:Math.random()<.45,hat:pick(SHIRTS)}}
+const LIN=c=>new THREE.Color(c).convertSRGBToLinear();
+function smat(c,o){return new THREE.MeshStandardMaterial(Object.assign({color:LIN(c),roughness:.5,metalness:0},o||{}))}
+const GEO={};
+function rbox(w,h,d,r){const key=[w,h,d,r].join('_');if(GEO[key])return GEO[key];r=Math.min(r,w/2-.001,h/2-.001,d/2-.001);
+  const g=new THREE.BoxGeometry(w,h,d,4,4,4),p=g.attributes.position,n=g.attributes.normal,v=new THREE.Vector3(),c=new THREE.Vector3(),hw=w/2-r,hh=h/2-r,hd=d/2-r;
+  for(let i=0;i<p.count;i++){v.fromBufferAttribute(p,i);c.set(Math.max(-hw,Math.min(hw,v.x)),Math.max(-hh,Math.min(hh,v.y)),Math.max(-hd,Math.min(hd,v.z)));v.sub(c);if(v.lengthSq()<1e-9)v.set(0,1,0);v.normalize();n.setXYZ(i,v.x,v.y,v.z);v.multiplyScalar(r).add(c);p.setXYZ(i,v.x,v.y,v.z)}
+  GEO[key]=g;return g}
+function headGeo(){if(GEO.head)return GEO.head;const R=.66,H=1.25,rc=.2,pts=[new THREE.Vector2(0.001,-H/2)];
+  for(let i=0;i<=6;i++){const a=-Math.PI/2+i/6*Math.PI/2;pts.push(new THREE.Vector2(R-rc+Math.cos(a)*rc,-H/2+rc+Math.sin(a)*rc))}
+  for(let i=1;i<6;i++)pts.push(new THREE.Vector2(R,-H/2+rc+(H-2*rc)*i/6));
+  for(let i=0;i<=6;i++){const a=i/6*Math.PI/2;pts.push(new THREE.Vector2(R-rc+Math.cos(a)*rc,H/2-rc+Math.sin(a)*rc))}
+  pts.push(new THREE.Vector2(0.001,H/2));const g=new THREE.LatheGeometry(pts,40),p=g.attributes.position,uv=g.attributes.uv;
+  for(let i=0;i<p.count;i++)uv.setY(i,(p.getY(i)+H/2)/H);GEO.head=g;return g}
+function skyTex(kind){return cTex('sky_'+kind,16,256,(g,w,h)=>{const gr=g.createLinearGradient(0,0,0,h);const c=kind==='night'?['#05081f','#1b2a5c','#2c3f7a']:kind==='sunset'?['#3a5bbf','#ff9a6b','#ffd29a']:['#2f86e0','#7cc0f5','#cfeaff'];gr.addColorStop(0,c[0]);gr.addColorStop(.6,c[1]);gr.addColorStop(1,c[2]);g.fillStyle=gr;g.fillRect(0,0,w,h)})}
+function randomLook(){return{skin:pick(SKINS),shirt:pick(SHIRTS),pants:pick(PANTS),hairColor:pick(HAIRC),hair:Math.floor(Math.random()*6),word:Math.random()<.65?pick(WORDS):'',face:pick(['smile','smile','grin','smirk']),sleeves:Math.random()<.5,hat:pick(SHIRTS),shoes:pick([0x1b1b1b,0xffffff,0xd32f2f,0x1e88e5,0x6d4c41]),glasses:Math.random()<.2,phones:Math.random()<.15}}
 const TEX={};
-function cTex(key,w,h,draw){if(TEX[key])return TEX[key];const cv=document.createElement('canvas');cv.width=w;cv.height=h;draw(cv.getContext('2d'),w,h);const t=new THREE.CanvasTexture(cv);TEX[key]=t;return t}
+function cTex(key,w,h,draw){if(TEX[key])return TEX[key];const cv=document.createElement('canvas');cv.width=w;cv.height=h;draw(cv.getContext('2d'),w,h);const t=new THREE.CanvasTexture(cv);t.encoding=THREE.sRGBEncoding;t.anisotropy=4;TEX[key]=t;return t}
 function faceTex(kind){const t=cTex('face_'+kind,1024,256,(g,w,h)=>{g.fillStyle='#fff';g.fillRect(0,0,w,h);g.fillStyle='#141414';g.strokeStyle='#141414';g.lineCap='round';g.lineJoin='round';
   const cx=512,E=(x,y,rx,ry)=>{g.beginPath();g.ellipse(x,y,rx,ry,0,0,7);g.fill()};
   if(kind==='shock'){E(cx-64,95,17,30);E(cx+64,95,17,30);E(cx,190,22,28)}
@@ -618,21 +653,27 @@ function studTex(){const t=cTex('studs',128,128,(g,w,h)=>{g.fillStyle='#ececec';
   g.fillStyle='rgba(0,0,0,.10)';g.beginPath();g.arc(68,70,30,0,7);g.fill();const gr=g.createRadialGradient(54,54,6,64,64,30);gr.addColorStop(0,'#ffffff');gr.addColorStop(1,'#d6d6d6');g.fillStyle=gr;g.beginPath();g.arc(64,64,28,0,7);g.fill()});
   t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(150,150);t.anisotropy=4;return t}
 function setFace(a,kind){const m=a.userData.faceMat,t=faceTex(kind||'smile');if(m.map!==t){m.map=t;m.needsUpdate=true}}
+function setCols(m,c){m.color.copy(LIN(c))}
 function makeAvatar(look){
-  const T=THREE,L=look||randomLook(),g=new T.Group(),M=c=>new T.MeshLambertMaterial({color:c});
-  const box=(w,h,d,m)=>{const x=new T.Mesh(new T.BoxGeometry(w,h,d),m.isMaterial||Array.isArray(m)?m:M(m));x.castShadow=true;return x};
-  const shirtM=M(L.shirt),front=new T.MeshLambertMaterial({map:shirtTex(L.shirt,L.word)});
-  const torso=box(2,2,1,[shirtM,shirtM,shirtM,shirtM,front,shirtM]);torso.position.y=3;g.add(torso);
-  const faceMat=new T.MeshLambertMaterial({color:L.skin,map:faceTex(L.face)}),skinM=M(L.skin);
-  const head=new T.Mesh(new T.CylinderGeometry(.66,.66,1.25,28),[faceMat,skinM,skinM]);head.position.y=4.65;head.castShadow=true;g.add(head);
-  const hairM=M(L.hairColor),hb=(w,h,d,x,y,z,m)=>{const b=box(w,h,d,m||hairM);b.position.set(x,y,z);g.add(b)};
-  if(L.hair===0){hb(1.45,.42,1.45,0,5.32,0);hb(1.45,1.05,.4,0,4.85,-.55)}
-  else if(L.hair===1){hb(1.45,.36,1.45,0,5.3,0);[-.45,0,.45].forEach((x,i)=>hb(.36,.5,.36,x,5.62,(i-1)*.25))}
-  else if(L.hair===2){const hm=M(L.hat);const dome=new T.Mesh(new T.CylinderGeometry(.7,.74,.5,24),hm);dome.position.y=5.45;dome.castShadow=true;g.add(dome);hb(.9,.08,.7,0,5.24,.85,hm)}
-  else if(L.hair===3){hb(1.45,.4,1.45,0,5.32,0);hb(1.5,1.9,.42,0,4.45,-.55);hb(.25,1.4,1.2,-.72,4.7,-.05);hb(.25,1.4,1.2,.72,4.7,-.05)}
-  const armM=L.sleeves?shirtM:skinM;
-  const limb=(x,y,m)=>{const p=new T.Group();p.position.set(x,y,0);const b=box(1,2,1,m);b.position.y=-1;p.add(b);g.add(p);return p};
-  g.userData={la:limb(-1.5,4,armM),ra:limb(1.5,4,armM),ll:limb(-.5,2,M(L.pants)),rl:limb(.5,2,M(L.pants)),faceMat,face:L.face};
+  const T=THREE,L=look||randomLook(),g=new T.Group();
+  const mesh=(geo,m)=>{const x=new T.Mesh(geo,m);x.castShadow=true;x.receiveShadow=true;return x};
+  const shirtM=smat(L.shirt),front=new T.MeshStandardMaterial({color:0xffffff,roughness:.5,map:shirtTex(L.shirt,L.word)}),skinM=smat(L.skin,{roughness:.45}),pantsM=smat(L.pants,{roughness:.7}),shoeM=smat(L.shoes,{roughness:.6});
+  const torso=mesh(rbox(2,2,1,.14),[shirtM,shirtM,shirtM,shirtM,front,shirtM]);torso.position.y=3;g.add(torso);
+  const faceMat=new T.MeshStandardMaterial({color:LIN(L.skin),roughness:.45,map:faceTex(L.face)});
+  const head=mesh(headGeo(),faceMat);head.position.y=4.68;g.add(head);
+  const neck=mesh(rbox(.7,.3,.6,.1),skinM);neck.position.y=4.05;g.add(neck);
+  const hairM=smat(L.hairColor,{roughness:.8}),hb=(w,h,d,x,y,z,m,r)=>{const b=mesh(rbox(w,h,d,r==null?.15:r),m||hairM);b.position.set(x,y,z);g.add(b);return b};
+  if(L.hair===0){hb(1.5,.45,1.5,0,5.34,0);hb(1.5,1.05,.42,0,4.88,-.56);hb(1.5,.3,.3,0,5.12,.62)}
+  else if(L.hair===1){hb(1.5,.38,1.5,0,5.3,0);[-.45,0,.45].forEach((x,i)=>hb(.4,.6,.4,x,5.62,(i-1)*.25,null,.12))}
+  else if(L.hair===2){const hm=smat(L.hat,{roughness:.6});const dome=mesh(new T.SphereGeometry(.74,24,12,0,Math.PI*2,0,Math.PI/2),hm);dome.scale.y=.75;dome.position.y=5.2;g.add(dome);hb(1.1,.1,.8,0,5.22,.85,hm,.04)}
+  else if(L.hair===3){hb(1.5,.42,1.5,0,5.34,0);hb(1.55,2,.44,0,4.45,-.56);hb(.26,1.5,1.25,-.75,4.7,-.06);hb(.26,1.5,1.25,.75,4.7,-.06)}
+  else if(L.hair===4){hb(1.5,.32,1.5,0,5.3,0);const bun=mesh(new T.SphereGeometry(.38,16,12),hairM);bun.position.set(0,5.72,-.25);g.add(bun)}
+  if(L.glasses){const gm=smat(0x111111,{roughness:.2});hb(1.3,.08,.08,0,4.86,.7,gm,.02);[-.3,.3].forEach(x=>hb(.42,.3,.06,x,4.78,.7,gm,.03))}
+  if(L.phones){const pm=smat(0x222222,{roughness:.3});const band=mesh(new T.TorusGeometry(.78,.08,8,24,Math.PI),pm);band.position.y=4.85;g.add(band);[-.78,.78].forEach(x=>hb(.25,.55,.55,x,4.75,0,pm,.1))}
+  const limb=(x,y,parts)=>{const p=new T.Group();p.position.set(x,y,0);let yy=0;parts.forEach(([h,m,w])=>{const b=mesh(rbox(w||1,h,1,.16),m);b.position.y=-yy-h/2;yy+=h;p.add(b)});g.add(p);return p};
+  const armParts=L.sleeves?[[.9,shirtM],[1.1,skinM]]:[[2,skinM]];
+  const legParts=[[1.6,pantsM],[.4,shoeM,1.04]];
+  g.userData={la:limb(-1.5,4,armParts),ra:limb(1.5,4,armParts),ll:limb(-.5,2,legParts),rl:limb(.5,2,legParts),faceMat,face:L.face};
   return g}
 
 function poseAvatar(a,act,t,ph){
@@ -650,21 +691,22 @@ function poseAvatar(a,act,t,ph){
   else{u.la.rotation.z=.06;u.ra.rotation.z=-.06;a.position.y=Math.sin(t*2+ph)*.04}}
 
 function buildTown(){
-  const T=THREE,scene=new T.Scene(),M=c=>new T.MeshLambertMaterial({color:c});
-  const hemi=new T.HemisphereLight(0xffffff,0x445566,.9);scene.add(hemi);
-  const sun=new T.DirectionalLight(0xffffff,.8);sun.position.set(12,22,14);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);Object.assign(sun.shadow.camera,{left:-22,right:22,top:22,bottom:-22,near:1,far:80});sun.shadow.bias=-.0005;scene.add(sun);
-  const ground=new T.Mesh(new T.PlaneGeometry(300,300),new T.MeshLambertMaterial({color:0x4caf50,map:studTex()}));ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
+  const T=THREE,scene=new T.Scene(),M=c=>smat(c,{roughness:.75});
+  const hemi=new T.HemisphereLight(LIN(0xcfe8ff),LIN(0x5a6b4a),.85);scene.add(hemi);
+  const sun=new T.DirectionalLight(LIN(0xfff3e0),2.1);sun.position.set(14,24,16);sun.castShadow=true;sun.shadow.mapSize.set(1536,1536);sun.shadow.radius=3;Object.assign(sun.shadow.camera,{left:-22,right:22,top:22,bottom:-22,near:1,far:80});sun.shadow.bias=-.0005;scene.add(sun);
+  const ground=new T.Mesh(new T.PlaneGeometry(300,300),new T.MeshStandardMaterial({color:LIN(0x4caf50),roughness:.85,map:studTex()}));ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
   const road=new T.Mesh(new T.PlaneGeometry(300,10),M(0x3a3a3a));road.rotation.x=-Math.PI/2;road.position.set(0,.02,-12);scene.add(road);
-  const winMat=new T.MeshBasicMaterial({color:0xfff2a8});
+  const winMat=new T.MeshStandardMaterial({color:LIN(0x9fd4ff),roughness:.1,metalness:.3,emissive:LIN(0x000000)});
   const cols=[0xe57373,0x64b5f6,0xffb74d,0xba68c8,0x4db6ac,0xf06292,0x90a4ae,0xaed581];
-  for(let i=-7;i<=7;i++){const h=6+((i*37+70)%13),w=7;const b=new T.Mesh(new T.BoxGeometry(w,h,7),M(cols[(i+14)%cols.length]));b.position.set(i*8.5,h/2,-22);scene.add(b);
+  for(let i=-7;i<=7;i++){const h=6+((i*37+70)%13),w=7;const b=new T.Mesh(rbox(w,h,7,.3),M(cols[(i+14)%cols.length]));{const roof=new T.Mesh(rbox(w+.6,.6,7.6,.2),M(0x5d5d66));roof.position.set(i*8.5,h+.3,-22);scene.add(roof)}b.position.set(i*8.5,h/2,-22);scene.add(b);
     for(let y=2;y<h-1;y+=2.5)for(let x=-2;x<=2;x+=2){const wdw=new T.Mesh(new T.PlaneGeometry(1,1.2),winMat);wdw.position.set(i*8.5+x,y,-18.45);scene.add(wdw)}}
   for(let i=0;i<10;i++){const x=(i%2?-1:1)*(14+i*3),z=-4-((i*7)%10);const tr=new T.Mesh(new T.CylinderGeometry(.4,.5,3,8),M(0x795548));tr.position.set(x,1.5,z);scene.add(tr);
-    const lf=new T.Mesh(new T.SphereGeometry(2,10,8),M(0x2e7d32));lf.position.set(x,4,z);scene.add(lf)}
+    const lf=new T.Mesh(new T.SphereGeometry(2,16,12),M(0x3c9a3c));lf.position.set(x,4,z);scene.add(lf);const lf2=new T.Mesh(new T.SphereGeometry(1.4,16,12),M(0x4caf50));lf2.position.set(x+.9,5,z+.5);scene.add(lf2)}
+  for(let i=0;i<7;i++){const cg=new T.Group(),cm=smat(0xffffff,{roughness:1,emissive:LIN(0x9aa6b8)});for(let k=0;k<4;k++){const s=new T.Mesh(new T.SphereGeometry(2.4+k%2,14,10),cm);s.position.set(k*2.6,(k%2)*1.2,0);cg.add(s)}cg.position.set(-60+i*21,28+(i*7)%10,-90-(i*13)%30);scene.add(cg)}
   const props={};const P=k=>{const g=new T.Group();g.visible=false;scene.add(g);props[k]=g;return g};
   {const g=P('party');const lc=[0xff2d95,0x2de1ff,0xfff12d,0x7dff2d];g.userData.lights=[];
-    lc.forEach((c,i)=>{const l=new T.PointLight(c,2,40);l.position.set(-9+i*6,9,2);g.add(l);g.userData.lights.push(l);const b=new T.Mesh(new T.SphereGeometry(.5,10,8),new T.MeshBasicMaterial({color:c}));b.position.copy(l.position);g.add(b)});
-    const ball=new T.Mesh(new T.SphereGeometry(1.2,16,12),new T.MeshLambertMaterial({color:0xdddddd,emissive:0x333333}));ball.position.set(0,11,0);g.add(ball);g.userData.ball=ball}
+    lc.forEach((c,i)=>{const l=new T.PointLight(c,2,40);l.position.set(-9+i*6,9,2);g.add(l);g.userData.lights.push(l);const b=new T.Mesh(new T.SphereGeometry(.5,10,8),new T.MeshBasicMaterial({color:LIN(c)}));b.position.copy(l.position);g.add(b)});
+    const ball=new T.Mesh(new T.SphereGeometry(1.2,24,16),new T.MeshStandardMaterial({color:LIN(0xdddddd),metalness:1,roughness:.15}));ball.position.set(0,11,0);g.add(ball);g.userData.ball=ball}
   {const g=P('court');const pole=new T.Mesh(new T.CylinderGeometry(.2,.2,7,8),M(0x888888));pole.position.set(-5,3.5,-3);g.add(pole);
     const bd=new T.Mesh(new T.BoxGeometry(3,2,.2),M(0xffffff));bd.position.set(-5,7.5,-2.8);g.add(bd);
     const ring=new T.Mesh(new T.TorusGeometry(.6,.08,8,20),M(0xff5722));ring.rotation.x=Math.PI/2;ring.position.set(-5,6.8,-2);g.add(ring);
@@ -672,33 +714,34 @@ function buildTown(){
   {const g=P('gym');const bar=new T.Mesh(new T.CylinderGeometry(.12,.12,7,8),M(0x555555));bar.rotation.z=Math.PI/2;bar.position.set(6,1,1);g.add(bar);
     [-3.3,3.3].forEach(x=>{const pl=new T.Mesh(new T.CylinderGeometry(1,1,.4,16),M(0x222222));pl.rotation.z=Math.PI/2;pl.position.set(6+x,1,1);g.add(pl)});
     const mat=new T.Mesh(new T.BoxGeometry(24,.1,14),M(0x37474f));mat.position.y=.05;g.add(mat)}
-  {const g=P('bedroom');const bed=new T.Mesh(new T.BoxGeometry(5,1.2,8),M(0x5c6bc0));bed.position.set(7,.6,0);g.add(bed);
-    const pil=new T.Mesh(new T.BoxGeometry(3,.5,1.5),M(0xffffff));pil.position.set(7,1.4,-3);g.add(pil);
-    const moon=new T.Mesh(new T.SphereGeometry(2.5,16,12),new T.MeshBasicMaterial({color:0xfff7cc}));moon.position.set(-20,26,-40);g.add(moon)}
+  {const g=P('bedroom');const bed=new T.Mesh(rbox(5,1.2,8,.25),M(0x5c6bc0));bed.position.set(7,.6,0);g.add(bed);
+    const pil=new T.Mesh(rbox(3,.5,1.5,.2),M(0xffffff));pil.position.set(7,1.4,-3);g.add(pil);
+    const moon=new T.Mesh(new T.SphereGeometry(2.5,16,12),new T.MeshBasicMaterial({color:LIN(0xfff7cc)}));moon.position.set(-20,26,-40);g.add(moon)}
   {const g=P('school');const sc=new T.Mesh(new T.BoxGeometry(22,10,6),M(0xb71c1c));sc.position.set(0,5,-14);g.add(sc);
     const sign=new T.Mesh(new T.BoxGeometry(8,1.6,.3),M(0xffffff));sign.position.set(0,8.5,-10.9);g.add(sign)}
   {const g=P('store');const st=new T.Mesh(new T.BoxGeometry(14,7,6),M(0xfafafa));st.position.set(0,3.5,-14);g.add(st);
     const aw=new T.Mesh(new T.BoxGeometry(14,.6,2.5),M(0x43a047));aw.position.set(0,6,-10.5);g.add(aw)}
   {const g=P('park');for(let i=0;i<6;i++){const f=new T.Mesh(new T.SphereGeometry(.35,8,6),M([0xff4081,0xffeb3b,0x7c4dff][i%3]));f.position.set(-8+i*3.2,.35,3+(i%2)*2);g.add(f)}
-    const bench=new T.Mesh(new T.BoxGeometry(5,.4,1.4),M(0x8d6e63));bench.position.set(8,1.2,-1);g.add(bench)}
+    const bench=new T.Mesh(rbox(5,.4,1.4,.1),M(0x8d6e63));bench.position.set(8,1.2,-1);g.add(bench)}
   const crowd=new T.Group();scene.add(crowd);
   const hero=makeAvatar(randomLook());hero.position.set(0,0,3);scene.add(hero);
-  const ball=new T.Mesh(new T.SphereGeometry(.45,16,12),M(0xff6d00));scene.add(ball);
-  scene.traverse(o=>{if(o.isMesh&&o!==ground&&!o.material.isMeshBasicMaterial){o.castShadow=true;if(o.geometry.type!=='SphereGeometry')o.receiveShadow=true}});
+  const ball=new T.Mesh(new T.SphereGeometry(.45,24,16),smat(0xff6d00,{roughness:.6}));scene.add(ball);
+  scene.traverse(o=>{if(o.isMesh&&o!==ground&&!o.material.isMeshBasicMaterial){o.castShadow=true;o.receiveShadow=true}});
   return{scene,hemi,sun,ground,props,crowd,hero,ball,winMat}}
 
 function setScene(W,name){
   const T=THREE,night=['party','bedroom','night'].includes(name),sunset=name==='court';
-  const sky=night?0x0b1030:sunset?0xff9e5e:0x8fd3ff;W.scene.background=new T.Color(sky);W.scene.fog=new T.Fog(sky,40,140);
-  W.hemi.intensity=night?.35:.95;W.sun.intensity=night?.15:.85;W.winMat.color.set(night?0xfff2a8:0xbfe8ff);
-  W.ground.material.color.set(name==='gym'?0x9e9e9e:night?0x1f3a24:0x4caf50);
-  Object.entries(W.props).forEach(([k,g])=>g.visible=(k===name)||(name==='night'&&k==='bedroom'&&false))}
+  const kind=night?'night':sunset?'sunset':'day';W.scene.background=skyTex(kind);W.scene.fog=new T.Fog(LIN(night?0x1b2a5c:sunset?0xffb48a:0xbfe2ff),60,170);
+  W.hemi.intensity=night?.35:.85;W.sun.intensity=night?.25:sunset?1.6:2.1;W.sun.color.copy(LIN(sunset?0xffc08a:night?0x8aa0ff:0xfff3e0));
+  W.winMat.emissive.copy(LIN(night?0xffd27a:0x000000));
+  setCols(W.ground.material,name==='gym'?0x9e9e9e:night?0x2b5a33:0x4caf50);
+  Object.entries(W.props).forEach(([k,g])=>g.visible=(k===name))}
 
 function setCrowd(W,act,text){
   while(W.crowd.children.length)W.crowd.remove(W.crowd.children[0]);
   if(act==='none')return;const shock=/!|what|scream|shock|suddenly|teleport|panic|run/i.test(text||'');
   for(let i=0;i<6;i++){const look=randomLook();if(shock&&Math.random()<.7)look.face='shock';const a=makeAvatar(look);
-    a.position.set(-8.5+i*3.4+(Math.random()-.5)*.8,0,-1.5+Math.random()*2.5);a.rotation.y=(Math.random()-.5)*.7;a.userData.ph=i*1.3;W.crowd.add(a)}}
+    a.position.set(-8.5+i*3.4+(Math.random()-.5)*.6,0,-1.2+Math.random()*2.2);a.rotation.y=(Math.random()-.5)*.7;a.userData.ph=i*1.3;W.crowd.add(a)}}
 
 function drawCaption(c,text,prog){
   const words=text.split(/\s+/);const idx=Math.min(words.length-1,Math.floor(prog*words.length));const start=Math.floor(idx/4)*4;
@@ -708,6 +751,31 @@ function drawCaption(c,text,prog){
   lines.forEach(ln=>{const lw=ln.reduce((a,w)=>a+c.measureText(w+' ').width,0);let x=360-lw/2;
     ln.forEach(w=>{c.lineWidth=12;c.strokeStyle='#000';c.strokeText(w,x,y);c.fillStyle=wi===idx?'#ffe14d':'#fff';c.fillText(w,x,y);x+=c.measureText(w+' ').width;wi++});y+=80})}
 
+function townSetup(){
+  const W=buildTown(),glc=document.createElement('canvas');glc.width=720;glc.height=1280;
+  const renderer=new THREE.WebGLRenderer({canvas:glc,antialias:true,preserveDrawingBuffer:true});renderer.setSize(720,1280,false);renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+  renderer.outputEncoding=THREE.sRGBEncoding;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.05;
+  try{const es=new THREE.Scene(),sky=new THREE.Mesh(new THREE.SphereGeometry(50,32,16),new THREE.MeshBasicMaterial({map:skyTex('day'),side:THREE.BackSide}));es.add(sky);
+    const fl=new THREE.Mesh(new THREE.PlaneGeometry(200,200),new THREE.MeshBasicMaterial({color:LIN(0x6a8f5a)}));fl.rotation.x=-Math.PI/2;fl.position.y=-2;es.add(fl);
+    const pm=new THREE.PMREMGenerator(renderer);W.scene.environment=pm.fromScene(es,.04).texture;pm.dispose()}catch(e){}
+  return{W,glc,renderer,cam:new THREE.PerspectiveCamera(40,720/1280,.1,500),cur:-1}}
+function townFrame(S,lines,li,tt,c,title){
+  const{W,cam,renderer}=S,L=lines[li];
+  if(li!==S.cur){S.cur=li;setScene(W,L.scene);setCrowd(W,L.crowd,L.text);W.hero.visible=L.hero!=='none'||L.crowd==='none';
+    setFace(W.hero,L.hero==='sleep'?'sleep':/^huss|except me/i.test(L.text)?'smirk':/!|what|scream|shock|suddenly|teleport/i.test(L.text)?'shock':W.hero.userData.face)}
+  const lt=Math.max(0,tt-L.start),prog=Math.min(.999,lt/Math.max(.1,L.dur-.3));
+  W.crowd.children.forEach(a=>{poseAvatar(a,L.crowd,tt,a.userData.ph);if(L.crowd==='walk'||L.crowd==='run'){a.rotation.y=Math.PI/2;a.position.x=((a.position.x+12+(L.crowd==='run'?.25:.08))%26)-12}});
+  const ha=L.hero==='none'?'idle':L.hero;poseAvatar(W.hero,ha,tt,0);
+  if(ha==='sleep'){W.hero.position.x=7;W.hero.position.z=1.6;W.hero.position.y+=1.2;W.props.bedroom.visible=true}else{W.hero.position.x=0;W.hero.position.z=3}
+  W.ball.visible=W.hero.visible&&ha==='dribble';if(W.ball.visible)W.ball.position.set(1.7,.45+Math.abs(Math.sin(tt*9))*2.4,3.6);
+  const pg=W.props.party;if(pg.visible){pg.userData.lights.forEach((l,i)=>l.intensity=1+Math.abs(Math.sin(tt*6+i)));pg.userData.ball.rotation.y=tt}
+  const heroShot=L.crowd==='none';const k=lt*.6,v=li%3,punch=/^huss/i.test(L.text)?Math.max(0,1-lt/.35)*2.5:0;
+  if(heroShot&&ha==='sleep'){cam.position.set(14-k*.6,9,11);cam.lookAt(7,2,0)}
+  else if(heroShot){cam.position.set((v-1)*2.2+Math.sin(k)*.4,4.9,15.5-k*.8-punch*1.4);cam.lookAt(0,3.95,3)}
+  else{cam.position.set((v-1)*4.5-k*.9,6+v*.4,20-k*1.2);cam.lookAt((v-1)*1.4,3.3,-.5)}
+  renderer.render(W.scene,cam);if(!c)return;c.drawImage(S.glc,0,0);
+  const vg=c.createRadialGradient(360,640,380,360,640,820);vg.addColorStop(0,'rgba(0,0,0,0)');vg.addColorStop(1,'rgba(0,0,0,.45)');c.fillStyle=vg;c.fillRect(0,0,720,1280);
+  drawTitle(c,title);drawCaption(c,L.text,prog)}
 async function townMake(topic){
   $('sStatus').textContent='Writing the "In This Town" script…';$('sProg').style.width='5%';
   let p;try{p=await townPlan(topic)}catch(e){$('sStatus').textContent='Could not write the script — check internet and try again.';return null}
@@ -721,12 +789,10 @@ async function townMake(topic){
   const bg=await clipEl();
   const use3D=!bg;
   if(use3D&&!window.THREE){try{await loadThree()}catch(e){$('sStatus').textContent='Could not load 3D — check internet and try again.';return null}}
-  let W=null,glc=null,renderer=null,cam=null;
-  if(use3D){W=buildTown();glc=document.createElement('canvas');glc.width=720;glc.height=1280;
-    renderer=new THREE.WebGLRenderer({canvas:glc,antialias:true,preserveDrawingBuffer:true});renderer.setSize(720,1280,false);renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
-    cam=new THREE.PerspectiveCamera(55,720/1280,.1,400)}
+  const S=use3D?townSetup():null;
   const cvs=$('stage'),c=cvs.getContext('2d');cvs.style.display='block';$('sVid').style.display='none';
   const mime=pickMime();if(!mime||!cvs.captureStream){$('sStatus').textContent='This phone cannot record video in the app.';return null}
+  if(S){$('sStatus').textContent='Building the town…';for(let i=0;i<lines.length;i++){townFrame(S,lines,i,lines[i].start+.2,null,p.title);await new Promise(r=>setTimeout(r,30))}S.cur=-1}
   const stream=cvs.captureStream(30),dest=ac.createMediaStreamDestination();
   const voiceBus=ac.createGain();voiceBus.gain.value=1;voiceBus.connect(dest);voiceBus.connect(ac.destination);
   const musicBus=ac.createGain();musicBus.gain.value=.22;musicBus.connect(dest);
@@ -738,28 +804,13 @@ async function townMake(topic){
   lines.forEach((L,i)=>{if(i)sfx(ac,sfxBus,a0+Math.max(0,L.start-.12),'whoosh');if(/^huss/i.test(L.text))sfx(ac,sfxBus,a0+L.start,'boom')});
   lines.forEach(L=>{if(L.buf){const s=ac.createBufferSource();s.buffer=L.buf;s.connect(voiceBus);s.start(a0+L.start)}});
   rec.start(250);$('sStatus').textContent=bg?'Recording over your clip… keep the screen on.':'Filming the video… keep the screen on.';
-  let cur=-1;
   await new Promise(res=>{const f=()=>{const tt=ac.currentTime-a0;if(tt>=total){res();return}
     let li=lines.findIndex(L=>tt>=L.start&&tt<L.start+L.dur);if(li<0)li=tt<lines[0].start?0:lines.length-1;const L=lines[li];
     if(bg){const lt=Math.max(0,tt-L.start);drawCover(c,bg);const vg=c.createLinearGradient(0,600,0,1280);vg.addColorStop(0,'rgba(0,0,0,0)');vg.addColorStop(1,'rgba(0,0,0,.5)');c.fillStyle=vg;c.fillRect(0,600,720,680);
       drawTitle(c,p.title);drawCaption(c,L.text,Math.min(.999,lt/Math.max(.1,L.dur-.3)));$('sProg').style.width=(35+60*tt/total)+'%';requestAnimationFrame(f);return}
-    if(li!==cur){cur=li;setScene(W,L.scene);setCrowd(W,L.crowd,L.text);W.hero.visible=L.hero!=='none'||L.crowd==='none';
-      setFace(W.hero,L.hero==='sleep'?'sleep':/^huss|except me/i.test(L.text)?'smirk':/!|what|scream|shock|suddenly|teleport/i.test(L.text)?'shock':W.hero.userData.face)}
-    const lt=Math.max(0,tt-L.start),prog=Math.min(.999,lt/Math.max(.1,L.dur-.3));
-    W.crowd.children.forEach(a=>{poseAvatar(a,L.crowd,tt,a.userData.ph);if(L.crowd==='walk'||L.crowd==='run'){a.rotation.y=Math.PI/2;a.position.x=((a.position.x+12+(L.crowd==='run'?.25:.08))%26)-12}});
-    const ha=L.hero==='none'?'idle':L.hero;poseAvatar(W.hero,ha,tt,0);
-    if(ha==='sleep'){W.hero.position.x=7;W.hero.position.z=1.6;W.hero.position.y+=1.2;W.props.bedroom.visible=true}else{W.hero.position.x=0;W.hero.position.z=3}
-    W.ball.visible=W.hero.visible&&ha==='dribble';if(W.ball.visible)W.ball.position.set(1.7,.45+Math.abs(Math.sin(tt*9))*2.4,3.6);
-    const pg=W.props.party;if(pg.visible){pg.userData.lights.forEach((l,i)=>l.intensity=1+Math.abs(Math.sin(tt*6+i)));pg.userData.ball.rotation.y=tt}
-    const heroShot=L.crowd==='none';const k=lt*.6,v=li%3,punch=/^huss/i.test(L.text)?Math.max(0,1-lt/.35)*2.5:0;
-    if(heroShot&&ha==='sleep'){cam.position.set(11-k*.5,7,8.5);cam.lookAt(7,1.8,0)}
-    else if(heroShot){cam.position.set((v-1)*1.6+Math.sin(k)*.3,4.8,11.3-k*.55-punch);cam.lookAt(0,3.9,3)}
-    else{cam.position.set((v-1)*3.5-k*.7,5.6+v*.4,14.5-k*.9);cam.lookAt((v-1)*1.2,3.1,-.5)}
-    renderer.render(W.scene,cam);c.drawImage(glc,0,0);
-    const vg=c.createLinearGradient(0,700,0,1280);vg.addColorStop(0,'rgba(0,0,0,0)');vg.addColorStop(1,'rgba(0,0,0,.35)');c.fillStyle=vg;c.fillRect(0,700,720,580);
-    drawTitle(c,p.title);drawCaption(c,L.text,prog);
+    townFrame(S,lines,li,tt,c,p.title);
     $('sProg').style.width=(35+60*tt/total)+'%';requestAnimationFrame(f)};f()});
-  rec.stop();await done;try{ac.close()}catch(e){}try{renderer&&renderer.dispose()}catch(e){}try{bg&&bg.pause()}catch(e){}
+  rec.stop();await done;try{ac.close()}catch(e){}try{S&&S.renderer.dispose()}catch(e){}try{bg&&bg.pause()}catch(e){}
   const tags=(Array.isArray(p.hashtags)?p.hashtags:['inthistown','roblox','shorts','funny','fyp']).slice(0,6).map(h=>'#'+String(h).replace(/[^\w]/g,'')).join(' ');
   return{blob:new Blob(chunks,{type:mime.split(';')[0]}),type:mime.split(';')[0],caption:(p.title+'\n'+String(p.caption||lines[0].text)+'\n\n'+tags).trim(),total}}
 document.querySelectorAll('#studio .post').forEach(b=>b.onclick=()=>{
