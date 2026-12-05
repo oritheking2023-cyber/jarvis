@@ -125,7 +125,7 @@
         "Jarvis, set a timer for 10 minutes"<br>
         "Jarvis, open TikTok" (any app on your phone)<br>
         "Jarvis, play lofi music on YouTube"<br>
-        "Jarvis, make a video about ..." / "make a things to do in this town video"<br>
+        "Jarvis, make a video about ..." / "make an in this town video about GTA 6"<br>
         "Jarvis, give me 5 video ideas"<br>
         "Jarvis, how are my stats"<br>
         "Jarvis, what's the weather" / "latest news"<br>
@@ -152,7 +152,7 @@
   <div class="panel sbox">
     <h3>VIDEO STUDIO</h3>
     <div class="flex"><input id="sTopic" placeholder="Topic, e.g. 5 crazy facts about sharks"></div>
-    <div class="flex" style="margin-top:8px"><select id="sStyle" style="flex:1"><option value="facts">Facts</option><option value="motivation">Motivation</option><option value="quiz">Quiz</option><option value="story">Mini story</option><option value="tips">Tips</option><option value="places">Places / things to do</option></select><button id="sMake">MAKE VIDEO</button></div>
+    <div class="flex" style="margin-top:8px"><select id="sStyle" style="flex:1"><option value="facts">Facts</option><option value="town">In This Town (3D story)</option><option value="motivation">Motivation</option><option value="quiz">Quiz</option><option value="story">Mini story</option><option value="tips">Tips</option><option value="places">Places / things to do</option></select><button id="sMake">MAKE VIDEO</button></div>
     <div class="bar" style="margin-top:10px"><i id="sProg" style="width:0"></i></div>
     <div id="sStatus" class="lbl" style="margin-bottom:8px">Type a topic and tap MAKE VIDEO.</div>
     <canvas id="stage" width="720" height="1280"></canvas>
@@ -253,7 +253,8 @@ async function myCity(){if(cfg.city)return cfg.city;if(cityCache)return cityCach
 async function videoTopic(t){
   let x=' '+t+' ';
   x=x.replace(/\b(please|jarvis|can you|could you|i want|i wanna|let's|lets|make|create|generate|film|record|produce|build|edit|me|a|an|new|ai|viral|tiktok|youtube|short|shorts|reel|reels|video|videos|vid|vids|clip|type of|kind of|style|about|on|for|one)\b/g,' ').replace(/\s+/g,' ').trim();
-  if(/^do\b/.test(x))x='things to '+x;
+  if(/\b(in this town|this town|town video|town story|except me)\b/.test(t)&&!/things to do|places to|where to|visit/.test(t)){
+    const rest=x.replace(/\b(do|in|this|town|type|story|everyone|everybody|except|of|the)\b/g,' ').replace(/\s+/g,' ').trim();return ('in this town '+rest).trim()}
   if(/\b(this town|my town|my city|this city|this place|here|near me|around me)\b/.test(x)){const c=await myCity();if(c)x=x.replace(/\b(this town|my town|my city|this city|this place|here|near me|around me)\b/,'in '+c).replace(/\bin in\b/,'in')}
   return x.replace(/^(of|the)\s+/,'').trim()}
 async function handle(text){
@@ -406,7 +407,7 @@ renderAlarms();
 const VIS=['orbit','bars','rays','particles','waves','rings'];
 const hex=(v,d)=>/^#[0-9a-f]{6}$/i.test(v||'')?v:d;
 let lastUri='',making=false;
-function openStudio(topic){$('studio').style.display='flex';if(topic){$('sTopic').value=topic;const tl=topic.toLowerCase();$('sStyle').value=/things to do|places|visit|spots|where to|restaurants|cafes|in [a-z]+$/.test(tl)?'places':/quiz|guess/.test(tl)?'quiz':/motivat|discipline|grind|mindset/.test(tl)?'motivation':/tips|how to/.test(tl)?'tips':/story/.test(tl)?'story':'facts'}}
+function openStudio(topic){$('studio').style.display='flex';if(topic){$('sTopic').value=topic;const tl=topic.toLowerCase();$('sStyle').value=/in this town|except me|town story/.test(tl)?'town':/things to do|places|visit|spots|where to|restaurants|cafes|in [a-z]+$/.test(tl)?'places':/quiz|guess/.test(tl)?'quiz':/motivat|discipline|grind|mindset/.test(tl)?'motivation':/tips|how to/.test(tl)?'tips':/story/.test(tl)?'story':'facts'}}
 $('sClose').onclick=()=>{$('studio').style.display='none'};
 async function makeVideo(topic){
   topic=(topic||'').trim();
@@ -456,6 +457,8 @@ async function saveToPhone(blob,name,mime){
 async function studioMake(){
   if(making)return;const topic=$('sTopic').value.trim();if(!topic){$('sStatus').textContent='Type a topic first.';return}
   making=true;$('sMake').disabled=true;document.querySelectorAll('#studio .post,#sCopy').forEach(b=>b.disabled=true);
+  if($('sStyle').value==='town'){let r=null;try{r=await townMake(topic)}catch(e){$('sStatus').textContent='Something went wrong making the video — try again.'}
+    if(r)await finishVideo(r.blob,r.type,r.caption,r.total,topic);making=false;$('sMake').disabled=false;return}
   $('sProg').style.width='5%';$('sStatus').textContent='Researching and writing the script…';
   let p;try{p=await videoPlan(topic,$('sStyle').value)}catch(e){$('sStatus').textContent='Could not write the script — try again in a few seconds.';making=false;$('sMake').disabled=false;return}
   const scenes=(Array.isArray(p.scenes)?p.scenes:[]).slice(0,6).map(x=>({headline:String(x.headline||''),detail:String(x.detail||''),visual:VIS.includes(x.visual)?x.visual:'particles',number:x.number?String(x.number):''}));
@@ -473,16 +476,164 @@ async function studioMake(){
   const t0=performance.now();
   await new Promise(res=>{const f=()=>{const tt=(performance.now()-t0)/1000;if(tt>=total){res();return}const seg=segs.find(x=>tt>=x.start&&tt<x.start+x.dur)||segs[segs.length-1];drawFrame(c,p,tt,seg);$('sProg').style.width=(10+85*tt/total)+'%';requestAnimationFrame(f)};f()});
   rec.stop();await done;try{a&&a.close()}catch(e){}
-  const type=mime.split(';')[0],ext=type.includes('mp4')?'mp4':'webm',blob=new Blob(chunks,{type});
+  const type=mime.split(';')[0],blob=new Blob(chunks,{type});
+  const tags=(Array.isArray(p.hashtags)?p.hashtags:[]).slice(0,6).map(h=>'#'+String(h).replace(/[^\w]/g,'')).join(' ');
+  await finishVideo(blob,type,(String(p.caption||'')+'\n\n'+tags).trim(),total,topic);
+  making=false;$('sMake').disabled=false}
+async function finishVideo(blob,type,caption,total,topic){
+  const ext=type.includes('mp4')?'mp4':'webm',cvs=$('stage');
   const name='jarvis-'+topic.replace(/[^a-z0-9]+/gi,'-').slice(0,40).replace(/^-|-$/g,'')+'-'+Date.now()%100000+'.'+ext;
   $('sVid').src=URL.createObjectURL(blob);$('sVid').style.display='block';cvs.style.display='none';
-  const tags=(Array.isArray(p.hashtags)?p.hashtags:[]).slice(0,6).map(h=>'#'+String(h).replace(/[^\w]/g,'')).join(' ');
-  $('sCap').textContent=(String(p.caption||'')+'\n\n'+tags).trim();$('sCopy').disabled=false;
+  $('sCap').textContent=caption;$('sCopy').disabled=false;
   $('sStatus').textContent='Saving to your gallery…';lastUri=await saveToPhone(blob,name,type);
   document.querySelectorAll('#studio .post').forEach(b=>b.disabled=!lastUri);
   $('sProg').style.width='100%';$('sStatus').textContent=lastUri?`Done! Saved in Gallery → Movies/Jarvis (${Math.round(total)}s ${ext.toUpperCase()}). Tap a button to post it.`:'Done! (Saving only works in the phone app.)';
   stats.push({d:Date.now(),views:0,earn:0,vids:1});store.set('stats',stats);renderStats();
-  making=false;$('sMake').disabled=false;say(`Your video is ready, ${cfg.name}.`)}
+  say(`Your video is ready, ${cfg.name}.`)}
+/* ---------- "In This Town" 3D story mode ---------- */
+let threeLoading=null;
+function loadThree(){if(window.THREE)return Promise.resolve();if(threeLoading)return threeLoading;
+  threeLoading=new Promise((res,rej)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js';s.onload=res;s.onerror=()=>{threeLoading=null;rej(new Error('3D engine download failed'))};document.head.appendChild(s)});return threeLoading}
+const SCENES=['street','party','school','gym','court','bedroom','park','store','night'];
+const ACTS=['walk','run','dance','sleep','sit','phone','lift','wave','idle','dribble','none'];
+async function townPlan(topic){
+  const idea=topic&&!/^(in )?(this )?town$/i.test(topic)?topic:'pick a funny, relatable rule that teens and gamers love';
+  const prompt=`Write an "In This Town" story short — the viral Roblox meme format: "In this town, everyone ___... except me" then "huss, huss, huss". Idea: ${idea}.
+Shape: line 1 states the town rule ("In this town, everyone ..."). Lines 2-4: three short examples that get more absurd. Then "Except me." Then one line about what I do instead. Then "Huss. Huss. Huss." Then one deadpan, funny last line. 8 lines total, each under 14 words, spoken style, funny, family friendly.
+Return ONLY JSON: {"lines":[{"text":"...","scene":"one of ${SCENES.join('|')}","crowd":"one of ${ACTS.join('|')}","hero":"one of ${ACTS.join('|')}"}],"caption":"1-2 punchy lines","hashtags":["5 tags without #"]}
+Rule and example lines: crowd does the action, hero is none. From "Except me." on: crowd is none and the hero acts alone (pick a fitting action, e.g. dribble, lift, run). Pick scenes that match each line.`;
+  const a=await callAI([{role:'system',content:'You write viral short-video scripts and reply with JSON only.'},{role:'user',content:prompt}]);
+  const m=(a||'').match(/\{[\s\S]*\}/);if(!m)throw new Error('no script');const p=JSON.parse(m[0]);
+  p.lines=(Array.isArray(p.lines)?p.lines:[]).slice(0,10).map(l=>({text:String(l.text||'').trim(),scene:SCENES.includes(l.scene)?l.scene:'street',crowd:ACTS.includes(l.crowd)?l.crowd:'none',hero:ACTS.includes(l.hero)?l.hero:'none'})).filter(l=>l.text);
+  if(!p.lines.length)throw new Error('empty');return p}
+
+function b64ToBuf(b64){const bin=atob(b64),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);return u.buffer}
+
+function makeAvatar(shirt,pants){
+  const T=THREE,g=new T.Group(),M=c=>new T.MeshLambertMaterial({color:c}),skin=0xf2c94c;
+  const box=(w,h,d,c)=>new T.Mesh(new T.BoxGeometry(w,h,d),M(c));
+  const torso=box(2,2,1,shirt);torso.position.y=3;g.add(torso);
+  const head=new T.Mesh(new T.CylinderGeometry(.62,.62,1.2,20),M(skin));head.position.y=4.6;g.add(head);
+  const dark=M(0x161616);[-.24,.24].forEach(x=>{const e=new T.Mesh(new T.BoxGeometry(.13,.22,.06),dark);e.position.set(x,4.78,.6);g.add(e)});
+  const mouth=new T.Mesh(new T.BoxGeometry(.42,.07,.06),dark);mouth.position.set(0,4.36,.6);g.add(mouth);
+  const limb=(x,y,c)=>{const p=new T.Group();p.position.set(x,y,0);const m=box(1,2,1,c);m.position.y=-1;p.add(m);g.add(p);return p};
+  g.userData={la:limb(-1.5,4,skin),ra:limb(1.5,4,skin),ll:limb(-.5,2,pants),rl:limb(.5,2,pants)};
+  return g}
+
+function poseAvatar(a,act,t,ph){
+  const u=a.userData,s=Math.sin(t*6+ph);
+  [u.la,u.ra,u.ll,u.rl].forEach(p=>p.rotation.set(0,0,0));a.rotation.x=0;a.position.y=0;
+  if(act==='walk'){u.la.rotation.x=s*.7;u.ra.rotation.x=-s*.7;u.ll.rotation.x=-s*.7;u.rl.rotation.x=s*.7}
+  else if(act==='run'){const r=Math.sin(t*12+ph);u.la.rotation.x=r*1.1;u.ra.rotation.x=-r*1.1;u.ll.rotation.x=-r;u.rl.rotation.x=r;a.position.y=Math.abs(r)*.35}
+  else if(act==='dance'){u.la.rotation.z=-2.4+s*.5;u.ra.rotation.z=2.4-s*.5;a.position.y=Math.abs(Math.sin(t*8+ph))*.6;u.ll.rotation.z=s*.2;u.rl.rotation.z=-s*.2}
+  else if(act==='sleep'){a.rotation.x=-Math.PI/2;a.position.y=.55}
+  else if(act==='sit'){u.ll.rotation.x=-Math.PI/2;u.rl.rotation.x=-Math.PI/2;a.position.y=-1;u.la.rotation.x=-.4;u.ra.rotation.x=-.4}
+  else if(act==='phone'){u.la.rotation.x=-1.25;u.ra.rotation.x=-1.25;u.la.rotation.z=-.3;u.ra.rotation.z=.3}
+  else if(act==='lift'){const l=(Math.sin(t*4+ph)+1)/2;u.la.rotation.z=-(1.6+1.4*l);u.ra.rotation.z=1.6+1.4*l}
+  else if(act==='wave'){u.ra.rotation.z=2.6+Math.sin(t*10+ph)*.35}
+  else if(act==='dribble'){u.ra.rotation.x=-.7+Math.sin(t*9)*.45;u.ll.rotation.x=s*.35;u.rl.rotation.x=-s*.35;a.position.y=Math.abs(s)*.15}
+  else{u.la.rotation.z=.06;u.ra.rotation.z=-.06;a.position.y=Math.sin(t*2+ph)*.04}}
+
+function buildTown(){
+  const T=THREE,scene=new T.Scene(),M=c=>new T.MeshLambertMaterial({color:c});
+  const hemi=new T.HemisphereLight(0xffffff,0x445566,.9);scene.add(hemi);
+  const sun=new T.DirectionalLight(0xffffff,.8);sun.position.set(10,20,12);scene.add(sun);
+  const ground=new T.Mesh(new T.PlaneGeometry(300,300),M(0x4caf50));ground.rotation.x=-Math.PI/2;scene.add(ground);
+  const road=new T.Mesh(new T.PlaneGeometry(300,10),M(0x3a3a3a));road.rotation.x=-Math.PI/2;road.position.set(0,.02,-12);scene.add(road);
+  const winMat=new T.MeshBasicMaterial({color:0xfff2a8});
+  const cols=[0xe57373,0x64b5f6,0xffb74d,0xba68c8,0x4db6ac,0xf06292,0x90a4ae,0xaed581];
+  for(let i=-7;i<=7;i++){const h=6+((i*37+70)%13),w=7;const b=new T.Mesh(new T.BoxGeometry(w,h,7),M(cols[(i+14)%cols.length]));b.position.set(i*8.5,h/2,-22);scene.add(b);
+    for(let y=2;y<h-1;y+=2.5)for(let x=-2;x<=2;x+=2){const wdw=new T.Mesh(new T.PlaneGeometry(1,1.2),winMat);wdw.position.set(i*8.5+x,y,-18.45);scene.add(wdw)}}
+  for(let i=0;i<10;i++){const x=(i%2?-1:1)*(14+i*3),z=-4-((i*7)%10);const tr=new T.Mesh(new T.CylinderGeometry(.4,.5,3,8),M(0x795548));tr.position.set(x,1.5,z);scene.add(tr);
+    const lf=new T.Mesh(new T.SphereGeometry(2,10,8),M(0x2e7d32));lf.position.set(x,4,z);scene.add(lf)}
+  const props={};const P=k=>{const g=new T.Group();g.visible=false;scene.add(g);props[k]=g;return g};
+  {const g=P('party');const lc=[0xff2d95,0x2de1ff,0xfff12d,0x7dff2d];g.userData.lights=[];
+    lc.forEach((c,i)=>{const l=new T.PointLight(c,2,40);l.position.set(-9+i*6,9,2);g.add(l);g.userData.lights.push(l);const b=new T.Mesh(new T.SphereGeometry(.5,10,8),new T.MeshBasicMaterial({color:c}));b.position.copy(l.position);g.add(b)});
+    const ball=new T.Mesh(new T.SphereGeometry(1.2,16,12),new T.MeshLambertMaterial({color:0xdddddd,emissive:0x333333}));ball.position.set(0,11,0);g.add(ball);g.userData.ball=ball}
+  {const g=P('court');const pole=new T.Mesh(new T.CylinderGeometry(.2,.2,7,8),M(0x888888));pole.position.set(-5,3.5,-3);g.add(pole);
+    const bd=new T.Mesh(new T.BoxGeometry(3,2,.2),M(0xffffff));bd.position.set(-5,7.5,-2.8);g.add(bd);
+    const ring=new T.Mesh(new T.TorusGeometry(.6,.08,8,20),M(0xff5722));ring.rotation.x=Math.PI/2;ring.position.set(-5,6.8,-2);g.add(ring);
+    const fl=new T.Mesh(new T.PlaneGeometry(26,18),M(0xc0753d));fl.rotation.x=-Math.PI/2;fl.position.set(0,.03,0);g.add(fl)}
+  {const g=P('gym');const bar=new T.Mesh(new T.CylinderGeometry(.12,.12,7,8),M(0x555555));bar.rotation.z=Math.PI/2;bar.position.set(6,1,1);g.add(bar);
+    [-3.3,3.3].forEach(x=>{const pl=new T.Mesh(new T.CylinderGeometry(1,1,.4,16),M(0x222222));pl.rotation.z=Math.PI/2;pl.position.set(6+x,1,1);g.add(pl)});
+    const mat=new T.Mesh(new T.BoxGeometry(24,.1,14),M(0x37474f));mat.position.y=.05;g.add(mat)}
+  {const g=P('bedroom');const bed=new T.Mesh(new T.BoxGeometry(5,1.2,8),M(0x5c6bc0));bed.position.set(7,.6,0);g.add(bed);
+    const pil=new T.Mesh(new T.BoxGeometry(3,.5,1.5),M(0xffffff));pil.position.set(7,1.4,-3);g.add(pil);
+    const moon=new T.Mesh(new T.SphereGeometry(2.5,16,12),new T.MeshBasicMaterial({color:0xfff7cc}));moon.position.set(-20,26,-40);g.add(moon)}
+  {const g=P('school');const sc=new T.Mesh(new T.BoxGeometry(22,10,6),M(0xb71c1c));sc.position.set(0,5,-14);g.add(sc);
+    const sign=new T.Mesh(new T.BoxGeometry(8,1.6,.3),M(0xffffff));sign.position.set(0,8.5,-10.9);g.add(sign)}
+  {const g=P('store');const st=new T.Mesh(new T.BoxGeometry(14,7,6),M(0xfafafa));st.position.set(0,3.5,-14);g.add(st);
+    const aw=new T.Mesh(new T.BoxGeometry(14,.6,2.5),M(0x43a047));aw.position.set(0,6,-10.5);g.add(aw)}
+  {const g=P('park');for(let i=0;i<6;i++){const f=new T.Mesh(new T.SphereGeometry(.35,8,6),M([0xff4081,0xffeb3b,0x7c4dff][i%3]));f.position.set(-8+i*3.2,.35,3+(i%2)*2);g.add(f)}
+    const bench=new T.Mesh(new T.BoxGeometry(5,.4,1.4),M(0x8d6e63));bench.position.set(8,1.2,-1);g.add(bench)}
+  const crowd=new T.Group();scene.add(crowd);
+  const hero=makeAvatar(0x1565c0,0x212121);hero.position.set(0,0,3);scene.add(hero);
+  const ball=new T.Mesh(new T.SphereGeometry(.45,16,12),M(0xff6d00));scene.add(ball);
+  return{scene,hemi,sun,ground,props,crowd,hero,ball,winMat}}
+
+function setScene(W,name){
+  const T=THREE,night=['party','bedroom','night'].includes(name),sunset=name==='court';
+  const sky=night?0x0b1030:sunset?0xff9e5e:0x8fd3ff;W.scene.background=new T.Color(sky);W.scene.fog=new T.Fog(sky,40,140);
+  W.hemi.intensity=night?.35:.95;W.sun.intensity=night?.15:.85;W.winMat.color.set(night?0xfff2a8:0xbfe8ff);
+  W.ground.material.color.set(name==='gym'?0x9e9e9e:night?0x1f3a24:0x4caf50);
+  Object.entries(W.props).forEach(([k,g])=>g.visible=(k===name)||(name==='night'&&k==='bedroom'&&false))}
+
+function setCrowd(W,act,seed){
+  const T=THREE;while(W.crowd.children.length)W.crowd.remove(W.crowd.children[0]);
+  if(act==='none')return;const shirts=[0xe53935,0x8e24aa,0x43a047,0xfdd835,0xfb8c00,0x00acc1,0xd81b60,0x6d4c41];
+  for(let i=0;i<8;i++){const a=makeAvatar(shirts[(i+seed)%8],[0x1e88e5,0x424242,0x2e7d32][i%3]);
+    a.position.set(-12+i*3.4+((i*13+seed)%3)*.5,0,-3+((i*7+seed)%5));a.rotation.y=(((i*29+seed)%7)-3)*.12;a.userData.ph=i*1.3;W.crowd.add(a)}}
+
+function drawCaption(c,text,prog){
+  const words=text.split(/\s+/);const idx=Math.min(words.length-1,Math.floor(prog*words.length));const start=Math.floor(idx/4)*4;
+  const chunk=words.slice(start,start+4);c.font='900 66px sans-serif';c.textAlign='left';c.lineJoin='round';
+  const widths=chunk.map(w=>c.measureText(w+' ').width),tot=widths.reduce((a,b)=>a+b,0);
+  const lines=tot>640?[chunk.slice(0,2),chunk.slice(2)]:[chunk];let y=lines.length>1?860:900;let wi=start;
+  lines.forEach(ln=>{const lw=ln.reduce((a,w)=>a+c.measureText(w+' ').width,0);let x=360-lw/2;
+    ln.forEach(w=>{c.lineWidth=12;c.strokeStyle='#000';c.strokeText(w,x,y);c.fillStyle=wi===idx?'#ffe14d':'#fff';c.fillText(w,x,y);x+=c.measureText(w+' ').width;wi++});y+=80})}
+
+async function townMake(topic){
+  $('sStatus').textContent='Writing the "In This Town" script…';$('sProg').style.width='5%';
+  let p;try{[p]=await Promise.all([townPlan(topic),loadThree()])}catch(e){$('sStatus').textContent='Could not write the script or load 3D — check internet and try again.';return null}
+  const ac=new (window.AudioContext||window.webkitAudioContext)();try{await ac.resume()}catch(e){}
+  const lines=p.lines;let t=0.3;
+  for(let i=0;i<lines.length;i++){const L=lines[i];$('sStatus').textContent=`Recording the voice (${i+1}/${lines.length})…`;$('sProg').style.width=(5+20*i/lines.length)+'%';
+    let buf=null;if(NATIVE&&Android.synth){const huss=/^huss/i.test(L.text);const b64=Android.synth(L.text,huss?0.8:1.05,huss?0.7:0.95);if(b64){try{buf=await ac.decodeAudioData(b64ToBuf(b64))}catch(e){}}}
+    L.buf=buf;L.start=t;L.dur=buf?buf.duration+0.3:Math.max(1.6,L.text.split(/\s+/).length*.38);t+=L.dur}
+  const total=t+0.6;
+  const W=buildTown(),glc=document.createElement('canvas');glc.width=720;glc.height=1280;
+  const renderer=new THREE.WebGLRenderer({canvas:glc,antialias:true,preserveDrawingBuffer:true});renderer.setSize(720,1280,false);
+  const cam=new THREE.PerspectiveCamera(55,720/1280,.1,400);
+  const cvs=$('stage'),c=cvs.getContext('2d');cvs.style.display='block';$('sVid').style.display='none';
+  const mime=pickMime();if(!mime||!cvs.captureStream){$('sStatus').textContent='This phone cannot record video in the app.';return null}
+  const stream=cvs.captureStream(30),dest=ac.createMediaStreamDestination();
+  const voiceBus=ac.createGain();voiceBus.gain.value=1;voiceBus.connect(dest);voiceBus.connect(ac.destination);
+  const musicBus=ac.createGain();musicBus.gain.value=.22;musicBus.connect(dest);
+  dest.stream.getAudioTracks().forEach(tr=>stream.addTrack(tr));
+  const rec=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:6e6}),chunks=[];rec.ondataavailable=e=>e.data.size&&chunks.push(e.data);
+  const done=new Promise(r=>rec.onstop=r);
+  const a0=ac.currentTime+.15;music(ac,musicBus,total);
+  lines.forEach(L=>{if(L.buf){const s=ac.createBufferSource();s.buffer=L.buf;s.connect(voiceBus);s.start(a0+L.start)}});
+  rec.start(250);$('sStatus').textContent='Filming the town… keep the screen on.';
+  let cur=-1;
+  await new Promise(res=>{const f=()=>{const tt=ac.currentTime-a0;if(tt>=total){res();return}
+    let li=lines.findIndex(L=>tt>=L.start&&tt<L.start+L.dur);if(li<0)li=tt<lines[0].start?0:lines.length-1;const L=lines[li];
+    if(li!==cur){cur=li;setScene(W,L.scene);setCrowd(W,L.crowd,li*3);W.hero.visible=L.hero!=='none'||L.crowd==='none'}
+    const lt=Math.max(0,tt-L.start),prog=Math.min(.999,lt/Math.max(.1,L.dur-.3));
+    W.crowd.children.forEach(a=>{poseAvatar(a,L.crowd,tt,a.userData.ph);if(L.crowd==='walk'||L.crowd==='run'){a.rotation.y=Math.PI/2;a.position.x=((a.position.x+12+(L.crowd==='run'?.25:.08))%26)-12}});
+    const ha=L.hero==='none'?'idle':L.hero;poseAvatar(W.hero,ha,tt,0);
+    W.ball.visible=W.hero.visible&&ha==='dribble';if(W.ball.visible)W.ball.position.set(1.7,.45+Math.abs(Math.sin(tt*9))*2.4,3.6);
+    const pg=W.props.party;if(pg.visible){pg.userData.lights.forEach((l,i)=>l.intensity=1+Math.abs(Math.sin(tt*6+i)));pg.userData.ball.rotation.y=tt}
+    const heroShot=L.crowd==='none';const k=lt*.6,v=li%3;
+    if(heroShot){cam.position.set((v-1)*2.5+Math.sin(k)*.4,4.6,9.5-k*.8);cam.lookAt(0,(ha==='sleep'?1:3.6),3)}
+    else{cam.position.set((v-1)*6-k*.8,8+v,24-k*1.2);cam.lookAt(0,2.5,0)}
+    renderer.render(W.scene,cam);c.drawImage(glc,0,0);
+    const vg=c.createLinearGradient(0,700,0,1280);vg.addColorStop(0,'rgba(0,0,0,0)');vg.addColorStop(1,'rgba(0,0,0,.35)');c.fillStyle=vg;c.fillRect(0,700,720,580);
+    drawCaption(c,L.text,prog);
+    $('sProg').style.width=(25+70*tt/total)+'%';requestAnimationFrame(f)};f()});
+  rec.stop();await done;try{ac.close()}catch(e){}try{renderer.dispose()}catch(e){}
+  const tags=(Array.isArray(p.hashtags)?p.hashtags:['inthistown','roblox','shorts','funny','fyp']).slice(0,6).map(h=>'#'+String(h).replace(/[^\w]/g,'')).join(' ');
+  return{blob:new Blob(chunks,{type:mime.split(';')[0]}),type:mime.split(';')[0],caption:(String(p.caption||lines[0].text)+'\n\n'+tags).trim(),total}}
 document.querySelectorAll('#studio .post').forEach(b=>b.onclick=()=>{
   if(!lastUri)return;copyText($('sCap').textContent);
   if(!Android.shareVideo(lastUri,b.dataset.app)){$('sStatus').textContent=`${b.textContent} isn't installed — opening the share menu.`;Android.shareVideo(lastUri,'any')}
