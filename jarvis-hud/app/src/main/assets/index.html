@@ -98,8 +98,11 @@
     <div id="heard"></div>
     <div id="reply"></div>
     <div class="flex" style="margin-top:10px;width:60%">
+      <button id="attachBtn" title="Attach a file" style="min-width:44px;min-height:44px;font-size:18px">📎</button>
       <input id="typeBox" placeholder="Or type a command and press Enter...">
     </div>
+    <input type="file" id="chatFile" hidden>
+    <div id="fileChip" class="lbl" style="margin-top:6px;cursor:pointer"></div>
   </div>
 
   <div class="panel">
@@ -153,6 +156,9 @@
     <h3>VIDEO STUDIO</h3>
     <div class="flex"><input id="sTopic" placeholder="Topic, e.g. 5 crazy facts about sharks"></div>
     <div class="flex" style="margin-top:8px"><select id="sStyle" style="flex:1"><option value="facts">Facts</option><option value="town">In This Town (3D story)</option><option value="motivation">Motivation</option><option value="quiz">Quiz</option><option value="story">Mini story</option><option value="tips">Tips</option><option value="places">Places / things to do</option></select><button id="sMake">MAKE VIDEO</button></div>
+    <div class="flex" style="margin-top:8px"><button id="clipBtn" style="flex:1">🎬 USE MY CLIP AS BACKGROUND (optional)</button><button id="clipClear" hidden>✕</button></div>
+    <input type="file" id="clipFile" accept="video/*" hidden>
+    <div id="clipName" class="lbl" style="margin-top:6px"></div>
     <div class="bar" style="margin-top:10px"><i id="sProg" style="width:0"></i></div>
     <div id="sStatus" class="lbl" style="margin-bottom:8px">Type a topic and tap MAKE VIDEO.</div>
     <canvas id="stage" width="720" height="1280"></canvas>
@@ -263,7 +269,8 @@ async function handle(text){
   const t=text.toLowerCase().replace(/[?.!]/g,'');
   try{
     let m;
-    if(/what(?:'s| is) the time|what time is it/.test(t)){await say(`It's ${new Date().toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}, ${cfg.name}.`)}
+    if(attached&&!isVideoAsk(t)&&!/^(open|launch|set|cancel|stop|go to sleep|play|search|timer|alarm)/.test(t)){await askAI(text)}
+    else if(/what(?:'s| is) the time|what time is it/.test(t)){await say(`It's ${new Date().toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}, ${cfg.name}.`)}
     else if(/what(?:'s| is) (?:the )?date|what day is it/.test(t)){await say(`Today is ${new Date().toLocaleDateString([], {weekday:'long',month:'long',day:'numeric'})}.`)}
     else if(m=t.match(/timer (?:for )?([\w.-]+) (second|minute|hour)s?/)){
       const n=num(m[1]);if(isNaN(n))throw 0;const ms=n*{second:1e3,minute:6e4,hour:36e5}[m[2]];
@@ -367,7 +374,7 @@ async function callAI(msgs){
   for(let attempt=0;attempt<2;attempt++){
     try{const r=await withTimeout(fetch('https://text.pollinations.ai/openai',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'openai',messages:msgs})}),25000);
       if(r.ok){const j=await r.json();const a=j?.choices?.[0]?.message?.content;if(a)return a}}catch(e){}
-    try{const last=msgs[msgs.length-1].content;
+    try{const last=msgs[msgs.length-1].content;if(typeof last!=='string')throw 0;
       const r=await withTimeout(fetch(`https://text.pollinations.ai/${enc(last)}?model=openai&system=${enc(msgs[0].content.slice(0,3500))}`),25000);
       if(r.ok){const a=await r.text();if(a&&!a.startsWith('{'))return a}}catch(e){}
     await new Promise(r=>setTimeout(r,4000))}
@@ -375,10 +382,13 @@ async function callAI(msgs){
 
 async function askAI(q){
   setStatus('THINKING...');
-  let ctx='';try{ctx=await research(q)}catch(e){}
+  let ctx='';if(!attached||attached.kind!=='image'){try{ctx=await research(q)}catch(e){}}
   setStatus('THINKING...');
   history.push({role:'user',text:q});
   const msgs=[{role:'system',content:sysPrompt(ctx)},...history.slice(-8).map(h=>({role:h.role==='user'?'user':'assistant',content:h.text}))];
+  if(attached){const last=msgs[msgs.length-1];
+    if(attached.kind==='image')last.content=[{type:'text',text:q+'\n(The user attached a photo: '+attached.name+'. Look at it carefully to answer.)'},{type:'image_url',image_url:{url:attached.data}}];
+    else last.content=q+'\n\nATTACHED FILE "'+attached.name+'":\n'+attached.data}
   let ans=await callAI(msgs);
   if(!ans&&ctx){const first=ctx.split('\n').find(l=>l.trim().length>20)||'';ans=`My AI core is busy, ${cfg.name}, but here's what I found online: ${first.replace(/^- /,'')}`}
   if(!ans)ans=`I couldn't reach my AI core, ${cfg.name}. Check the internet and try again in a few seconds.`;
@@ -402,6 +412,32 @@ function stopRing(){$('ring').style.display='none';clearInterval(ringLoop);try{r
 setInterval(()=>{const now=Date.now();const due=alarms.filter(a=>a.at<=now);if(due.length){alarms=alarms.filter(a=>a.at>now);saveAlarms();ring(due[0].label)}},1000);
 renderAlarms();
 
+/* ---------- files you give Jarvis ---------- */
+let attached=null,clipURL='';
+$('attachBtn').onclick=()=>$('chatFile').click();
+$('chatFile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(f)await takeFile(f)};
+$('fileChip').onclick=()=>{if(!attached)return;attached=null;$('fileChip').textContent='';log('s','Attachment removed')};
+async function takeFile(f){
+  if((f.type||'').startsWith('video/')){setClip(f);openStudio($('sTopic').value);await say(`Clip loaded into the video studio, ${cfg.name}. Type a topic and tap make video.`);return}
+  try{
+    if((f.type||'').startsWith('image/'))attached={kind:'image',name:f.name,data:await shrinkImage(f)};
+    else if((f.type||'').startsWith('text/')||/\.(txt|csv|json|md|html?|js|py|java|xml|log|srt)$/i.test(f.name))attached={kind:'text',name:f.name,data:(await f.text()).slice(0,12000)};
+    else{await say(`I can read photos and text files, ${cfg.name}. For a PDF, send me a screenshot of the page.`);return}
+  }catch(e){await say(`I couldn't open that file, ${cfg.name}.`);return}
+  $('fileChip').textContent='📎 '+f.name+' attached — ask me about it (tap here to remove)';log('s','Attached '+f.name);
+  await say(`Got ${attached.kind==='image'?'the photo':'the file'}, ${cfg.name}. What do you want to know?`)}
+async function shrinkImage(f){const url=URL.createObjectURL(f);
+  const img=await new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=rej;i.src=url});
+  const s=Math.min(1,1024/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=Math.round(img.width*s);c.height=Math.round(img.height*s);
+  c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(url);return c.toDataURL('image/jpeg',.85)}
+function setClip(f){if(clipURL)URL.revokeObjectURL(clipURL);clipURL=URL.createObjectURL(f);$('clipName').textContent='🎬 '+f.name+' will be the background';$('clipClear').hidden=false}
+$('clipBtn').onclick=()=>$('clipFile').click();
+$('clipFile').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)setClip(f)};
+$('clipClear').onclick=()=>{if(clipURL)URL.revokeObjectURL(clipURL);clipURL='';$('clipName').textContent='';$('clipClear').hidden=true};
+async function clipEl(){if(!clipURL)return null;const v=document.createElement('video');v.src=clipURL;v.muted=true;v.loop=true;v.playsInline=true;
+  await new Promise(res=>{v.onloadeddata=res;v.onerror=res;setTimeout(res,6000)});try{await v.play()}catch(e){}return v.videoWidth?v:null}
+function drawCover(c,v){const vw=v.videoWidth,vh=v.videoHeight,s=Math.max(720/vw,1280/vh),w=vw*s,h=vh*s;c.drawImage(v,(720-w)/2,(1280-h)/2,w,h)}
+
 /* ---------- content farm ---------- */
 /* ---------- video studio (made inside Jarvis) ---------- */
 const VIS=['orbit','bars','rays','particles','waves','rings'];
@@ -422,8 +458,9 @@ Use 5 or 6 scenes. Facts must be true; no made-up numbers. Quiz style: question 
   const a=await callAI([{role:'system',content:'You write viral short-video scripts and reply with JSON only.'},{role:'user',content:prompt}]);
   const m=(a||'').match(/\{[\s\S]*\}/);if(!m)throw new Error('no script');return JSON.parse(m[0])}
 function wrapText(c,text,maxW){const ws=String(text||'').split(/\s+/),out=[];let l='';for(const w of ws){const tt=l?l+' '+w:w;if(c.measureText(tt).width>maxW&&l){out.push(l);l=w}else l=tt}if(l)out.push(l);return out}
-function drawFrame(c,p,t,seg){
+function drawFrame(c,p,t,seg,bg){
   const W=720,H=1280,{bg1,bg2,accent}=p.palette,sc=seg.scene,lt=t-seg.start,dur=seg.dur;
+  if(bg){drawCover(c,bg);c.fillStyle='rgba(0,0,0,.38)';c.fillRect(0,0,W,H)}else{
   const g=c.createLinearGradient(0,0,W*Math.cos(t*.2),H);g.addColorStop(0,bg1);g.addColorStop(1,bg2);c.fillStyle=g;c.fillRect(0,0,W,H);
   c.save();c.translate(W/2,H*.43);c.strokeStyle=accent;c.fillStyle=accent;c.globalAlpha=.55;c.lineWidth=4;const v=sc.visual;
   if(v==='orbit'){for(let i=0;i<6;i++){const a=t*1.4+i*1.047,r=150+i*12;c.beginPath();c.arc(Math.cos(a)*r,Math.sin(a)*r*.55,10+i*2,0,7);c.fill()}c.beginPath();c.ellipse(0,0,190,105,0,0,7);c.stroke()}
@@ -432,7 +469,7 @@ function drawFrame(c,p,t,seg){
   else if(v==='waves'){for(let k=0;k<4;k++){c.beginPath();for(let x=-360;x<=360;x+=8)c.lineTo(x,k*45-60+Math.sin(x/60+t*3+k)*30);c.stroke()}}
   else if(v==='rings'){for(let k=0;k<5;k++){const r=((t*120+k*80)%400);c.globalAlpha=.6*(1-r/400);c.beginPath();c.arc(0,0,r,0,7);c.stroke()}}
   else{for(let i=0;i<70;i++){const x=((i*97+t*40*(i%3+1))%720)-360,y=((i*151-t*60*(i%2+1))%560+560)%560-280;c.beginPath();c.arc(x,y,3+i%5,0,7);c.fill()}}
-  c.restore();
+  c.restore()}
   const fade=Math.max(0,Math.min(1,lt/.25,(dur-lt)/.2));c.globalAlpha=fade;c.textAlign='center';
   if(sc.number){c.font='bold 170px sans-serif';c.fillStyle=accent;c.fillText(String(sc.number).slice(0,8),W/2,H*.47)}
   c.font='bold 72px sans-serif';const lines=wrapText(c,sc.headline,620);let y=H*.66-((lines.length-1)*80)/2,wi=0;
@@ -469,13 +506,14 @@ async function studioMake(){
   const total=t;segs.forEach(x=>x.total=total);
   const cvs=$('stage'),c=cvs.getContext('2d');cvs.style.display='block';$('sVid').style.display='none';
   const mime=pickMime();if(!mime||!cvs.captureStream){$('sStatus').textContent='This phone cannot record video in the app.';making=false;$('sMake').disabled=false;return}
+  const bg=await clipEl();
   const stream=cvs.captureStream(30);let a=null;
   try{a=new (window.AudioContext||window.webkitAudioContext)();await a.resume();const dest=a.createMediaStreamDestination();const mix=a.createGain();mix.gain.value=.8;mix.connect(dest);music(a,mix,total);dest.stream.getAudioTracks().forEach(tr=>stream.addTrack(tr))}catch(e){}
   const rec=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:5e6}),chunks=[];rec.ondataavailable=e=>e.data.size&&chunks.push(e.data);
   const done=new Promise(r=>rec.onstop=r);rec.start(250);$('sStatus').textContent='Recording… keep the screen on.';
   const t0=performance.now();
-  await new Promise(res=>{const f=()=>{const tt=(performance.now()-t0)/1000;if(tt>=total){res();return}const seg=segs.find(x=>tt>=x.start&&tt<x.start+x.dur)||segs[segs.length-1];drawFrame(c,p,tt,seg);$('sProg').style.width=(10+85*tt/total)+'%';requestAnimationFrame(f)};f()});
-  rec.stop();await done;try{a&&a.close()}catch(e){}
+  await new Promise(res=>{const f=()=>{const tt=(performance.now()-t0)/1000;if(tt>=total){res();return}const seg=segs.find(x=>tt>=x.start&&tt<x.start+x.dur)||segs[segs.length-1];drawFrame(c,p,tt,seg,bg);$('sProg').style.width=(10+85*tt/total)+'%';requestAnimationFrame(f)};f()});
+  rec.stop();await done;try{a&&a.close()}catch(e){}try{bg&&bg.pause()}catch(e){}
   const type=mime.split(';')[0],blob=new Blob(chunks,{type});
   const tags=(Array.isArray(p.hashtags)?p.hashtags:[]).slice(0,6).map(h=>'#'+String(h).replace(/[^\w]/g,'')).join(' ');
   await finishVideo(blob,type,(String(p.caption||'')+'\n\n'+tags).trim(),total,topic);
@@ -594,16 +632,18 @@ function drawCaption(c,text,prog){
 
 async function townMake(topic){
   $('sStatus').textContent='Writing the "In This Town" script…';$('sProg').style.width='5%';
-  let p;try{[p]=await Promise.all([townPlan(topic),loadThree()])}catch(e){$('sStatus').textContent='Could not write the script or load 3D — check internet and try again.';return null}
+  let p;try{[p]=await Promise.all([townPlan(topic),clipURL?Promise.resolve():loadThree()])}catch(e){$('sStatus').textContent='Could not write the script or load 3D — check internet and try again.';return null}
   const ac=new (window.AudioContext||window.webkitAudioContext)();try{await ac.resume()}catch(e){}
   const lines=p.lines;let t=0.3;
   for(let i=0;i<lines.length;i++){const L=lines[i];$('sStatus').textContent=`Recording the voice (${i+1}/${lines.length})…`;$('sProg').style.width=(5+20*i/lines.length)+'%';
     let buf=null;if(NATIVE&&Android.synth){const huss=/^huss/i.test(L.text);const b64=Android.synth(L.text,huss?0.8:1.05,huss?0.7:0.95);if(b64){try{buf=await ac.decodeAudioData(b64ToBuf(b64))}catch(e){}}}
     L.buf=buf;L.start=t;L.dur=buf?buf.duration+0.3:Math.max(1.6,L.text.split(/\s+/).length*.38);t+=L.dur}
   const total=t+0.6;
-  const W=buildTown(),glc=document.createElement('canvas');glc.width=720;glc.height=1280;
-  const renderer=new THREE.WebGLRenderer({canvas:glc,antialias:true,preserveDrawingBuffer:true});renderer.setSize(720,1280,false);
-  const cam=new THREE.PerspectiveCamera(55,720/1280,.1,400);
+  const bg=await clipEl();if(!bg&&!window.THREE){try{await loadThree()}catch(e){$('sStatus').textContent='Could not load 3D — check internet and try again.';return null}}
+  let W=null,glc=null,renderer=null,cam=null;
+  if(!bg){W=buildTown();glc=document.createElement('canvas');glc.width=720;glc.height=1280;
+    renderer=new THREE.WebGLRenderer({canvas:glc,antialias:true,preserveDrawingBuffer:true});renderer.setSize(720,1280,false);
+    cam=new THREE.PerspectiveCamera(55,720/1280,.1,400)}
   const cvs=$('stage'),c=cvs.getContext('2d');cvs.style.display='block';$('sVid').style.display='none';
   const mime=pickMime();if(!mime||!cvs.captureStream){$('sStatus').textContent='This phone cannot record video in the app.';return null}
   const stream=cvs.captureStream(30),dest=ac.createMediaStreamDestination();
@@ -614,10 +654,12 @@ async function townMake(topic){
   const done=new Promise(r=>rec.onstop=r);
   const a0=ac.currentTime+.15;music(ac,musicBus,total);
   lines.forEach(L=>{if(L.buf){const s=ac.createBufferSource();s.buffer=L.buf;s.connect(voiceBus);s.start(a0+L.start)}});
-  rec.start(250);$('sStatus').textContent='Filming the town… keep the screen on.';
+  rec.start(250);$('sStatus').textContent=bg?'Recording over your clip… keep the screen on.':'Filming the town… keep the screen on.';
   let cur=-1;
   await new Promise(res=>{const f=()=>{const tt=ac.currentTime-a0;if(tt>=total){res();return}
     let li=lines.findIndex(L=>tt>=L.start&&tt<L.start+L.dur);if(li<0)li=tt<lines[0].start?0:lines.length-1;const L=lines[li];
+    if(bg){const lt=Math.max(0,tt-L.start);drawCover(c,bg);const vg=c.createLinearGradient(0,600,0,1280);vg.addColorStop(0,'rgba(0,0,0,0)');vg.addColorStop(1,'rgba(0,0,0,.5)');c.fillStyle=vg;c.fillRect(0,600,720,680);
+      drawCaption(c,L.text,Math.min(.999,lt/Math.max(.1,L.dur-.3)));$('sProg').style.width=(25+70*tt/total)+'%';requestAnimationFrame(f);return}
     if(li!==cur){cur=li;setScene(W,L.scene);setCrowd(W,L.crowd,li*3);W.hero.visible=L.hero!=='none'||L.crowd==='none'}
     const lt=Math.max(0,tt-L.start),prog=Math.min(.999,lt/Math.max(.1,L.dur-.3));
     W.crowd.children.forEach(a=>{poseAvatar(a,L.crowd,tt,a.userData.ph);if(L.crowd==='walk'||L.crowd==='run'){a.rotation.y=Math.PI/2;a.position.x=((a.position.x+12+(L.crowd==='run'?.25:.08))%26)-12}});
@@ -633,7 +675,7 @@ async function townMake(topic){
     const vg=c.createLinearGradient(0,700,0,1280);vg.addColorStop(0,'rgba(0,0,0,0)');vg.addColorStop(1,'rgba(0,0,0,.35)');c.fillStyle=vg;c.fillRect(0,700,720,580);
     drawCaption(c,L.text,prog);
     $('sProg').style.width=(25+70*tt/total)+'%';requestAnimationFrame(f)};f()});
-  rec.stop();await done;try{ac.close()}catch(e){}try{renderer.dispose()}catch(e){}
+  rec.stop();await done;try{ac.close()}catch(e){}try{renderer&&renderer.dispose()}catch(e){}try{bg&&bg.pause()}catch(e){}
   const tags=(Array.isArray(p.hashtags)?p.hashtags:['inthistown','roblox','shorts','funny','fyp']).slice(0,6).map(h=>'#'+String(h).replace(/[^\w]/g,'')).join(' ');
   return{blob:new Blob(chunks,{type:mime.split(';')[0]}),type:mime.split(';')[0],caption:(String(p.caption||lines[0].text)+'\n\n'+tags).trim(),total}}
 document.querySelectorAll('#studio .post').forEach(b=>b.onclick=()=>{
