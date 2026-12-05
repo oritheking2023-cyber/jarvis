@@ -42,6 +42,12 @@
   #ring{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(255,120,0,.15);z-index:10;flex-direction:column;gap:16px}
   #ring div{font-size:40px;color:var(--warn);text-shadow:0 0 20px var(--warn)}
   svg#chart{width:100%;height:70px}
+  #studio{position:fixed;inset:0;background:rgba(0,5,12,.94);display:none;justify-content:center;overflow-y:auto;z-index:8;padding:12px}
+  #studio .sbox{width:min(520px,100%);height:max-content}
+  #studio button,#studio select,#studio input{min-height:44px;font-size:14px}
+  #stage,#sVid{display:none;width:min(260px,70vw);aspect-ratio:9/16;margin:0 auto;border:1px solid rgba(63,208,255,.4);border-radius:8px;background:#000}
+  #studio .cap{white-space:pre-wrap;font-size:12px;color:#d8f6ff;margin-top:8px}
+  #studio .post{flex:1 1 45%}
   @media (max-width:820px){
     html,body{overflow:auto;height:auto}
     .grid{display:flex;flex-direction:column;height:auto;padding:10px;gap:10px}
@@ -105,7 +111,7 @@
     <div class="lbl" style="margin:6px 0 4px">LOG TODAY'S NUMBERS</div>
     <div class="flex"><input id="inViews" placeholder="views" type="number"><input id="inEarn" placeholder="$" type="number" step="0.01"><input id="inVids" placeholder="vids" type="number"></div>
     <div class="flex" style="margin-top:6px"><button onclick="logStats()">+ ADD</button><button onclick="resetStats()">RESET</button></div>
-    <div class="lbl" style="margin:10px 0 4px">NEW VIDEO (MADE WITH CLAUDE)</div>
+    <div class="lbl" style="margin:10px 0 4px">NEW VIDEO (MADE BY JARVIS)</div>
     <div class="flex"><input id="vidTopic" placeholder="topic, e.g. lightning hitting a tree"><button onclick="makeVideo(document.getElementById('vidTopic').value)">GO</button></div>
   </div>
 
@@ -117,7 +123,8 @@
         "Jarvis, what time is it"<br>
         "Jarvis, set an alarm for 8 AM"<br>
         "Jarvis, set a timer for 10 minutes"<br>
-        "Jarvis, open YouTube" / "search for ..."<br>
+        "Jarvis, open TikTok" (any app on your phone)<br>
+        "Jarvis, play lofi music on YouTube"<br>
         "Jarvis, make a video about ..."<br>
         "Jarvis, give me 5 video ideas"<br>
         "Jarvis, how are my stats"<br>
@@ -138,6 +145,27 @@
     <label>Voice</label>
     <select id="sVoice" style="width:100%"></select>
     <div class="flex" style="margin-top:14px"><button onclick="saveSettings()">SAVE</button><button onclick="toggleSettings(false)">CLOSE</button><button onclick="speak('Systems online. At your service.')">TEST VOICE</button></div>
+  </div>
+</div>
+
+<div id="studio">
+  <div class="panel sbox">
+    <h3>VIDEO STUDIO</h3>
+    <div class="flex"><input id="sTopic" placeholder="Topic, e.g. 5 crazy facts about sharks"></div>
+    <div class="flex" style="margin-top:8px"><select id="sStyle" style="flex:1"><option value="facts">Facts</option><option value="motivation">Motivation</option><option value="quiz">Quiz</option><option value="story">Mini story</option><option value="tips">Tips</option></select><button id="sMake">MAKE VIDEO</button></div>
+    <div class="bar" style="margin-top:10px"><i id="sProg" style="width:0"></i></div>
+    <div id="sStatus" class="lbl" style="margin-bottom:8px">Type a topic and tap MAKE VIDEO.</div>
+    <canvas id="stage" width="720" height="1280"></canvas>
+    <video id="sVid" controls playsinline></video>
+    <div id="sCap" class="cap"></div>
+    <div class="flex" style="flex-wrap:wrap;margin-top:8px">
+      <button class="post" data-app="tiktok" disabled>POST TO TIKTOK</button>
+      <button class="post" data-app="youtube" disabled>YOUTUBE SHORTS</button>
+      <button class="post" data-app="instagram" disabled>INSTAGRAM</button>
+      <button class="post" data-app="any" disabled>SHARE…</button>
+      <button id="sCopy" disabled>COPY CAPTION</button>
+      <button id="sClose">CLOSE</button>
+    </div>
   </div>
 </div>
 
@@ -162,6 +190,7 @@ function setStatus(t){$('status').textContent=t}
 /* ---------- voice out ---------- */
 let voices=[];
 const NATIVE=!!window.Android;
+function copyText(t){try{if(NATIVE&&Android.copy){Android.copy(t);return}navigator.clipboard&&navigator.clipboard.writeText(t).catch(()=>{})}catch(e){}}
 function openExt(u){if(NATIVE)Android.openUrl(u);else window.open(u,'_blank')}
 function loadVoices(){if(NATIVE||!window.speechSynthesis){$('voiceName').textContent=NATIVE?'ANDROID TTS':'none';return}voices=speechSynthesis.getVoices();const sel=$('sVoice');sel.innerHTML='';
   voices.forEach(v=>{const o=document.createElement('option');o.value=v.name;o.textContent=`${v.name} (${v.lang})`;sel.appendChild(o)});
@@ -232,10 +261,13 @@ async function handle(text){
       if(NATIVE)Android.setAlarm(h,mi,'Jarvis alarm');else addAlarm(d.getTime(),'Alarm');
       await say(`Alarm set for ${d.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}${d.getDate()!==new Date().getDate()?' tomorrow':''}. ${NATIVE?"It's in your phone's clock, so it rings even if I'm closed.":"Keep me running and I'll wake you."}`)}
     else if(/(cancel|delete|clear) (all )?(alarm|timer)s?/.test(t)){alarms=[];saveAlarms();await say('All alarms cleared.')}
-    else if(m=t.match(/^(?:open|launch|go to) (.+)/)){
-      const site=m[1].trim();const map={youtube:'youtube.com',google:'google.com',gmail:'mail.google.com',instagram:'instagram.com',tiktok:'tiktok.com',discord:'discord.com/app',claude:'claude.ai',openart:'openart.ai',github:'github.com',spotify:'open.spotify.com',netflix:'netflix.com',chatgpt:'chatgpt.com',whatsapp:'web.whatsapp.com'};
+    else if(m=t.match(/^(?:play|search|find|look up|show me) (.+?) on youtube$/)||t.match(/^(?:search )?youtube (?:for )?(.+)/)){
+      const q=m[1].trim();if(NATIVE&&Android.youtubeSearch(q))await say(`Searching YouTube for ${q}.`);else{openExt('https://www.youtube.com/results?search_query='+encodeURIComponent(q));await say(`Searching YouTube for ${q}.`)}}
+    else if(!/sleep/.test(t)&&(m=t.match(/^(?:open|launch|start|go to|run) (?:the )?(.+?)(?: app)?$/))){
+      const site=m[1].trim();
+      if(NATIVE&&Android.openApp(site)){await say(`Opening ${site}.`);return}const map={youtube:'youtube.com',google:'google.com',gmail:'mail.google.com',instagram:'instagram.com',tiktok:'tiktok.com',discord:'discord.com/app',claude:'claude.ai',openart:'openart.ai',github:'github.com',spotify:'open.spotify.com',netflix:'netflix.com',chatgpt:'chatgpt.com',whatsapp:'web.whatsapp.com'};
       const key=site.replace(/\s/g,'');const url=map[key]||(key.includes('.')?key:key+'.com');
-      openExt('https://'+url,'_blank');await say(`Opening ${site}.`)}
+      openExt('https://'+url,'_blank');await say(NATIVE?`I couldn't find a ${site} app on your phone, so I'm opening the website.`:`Opening ${site}.`)}
     else if(m=t.match(/^(?:search|google|look up)(?: for)? (.+)/)){openExt('https://www.google.com/search?q='+encodeURIComponent(m[1]),'_blank');await say(`Searching for ${m[1]}.`)}
     else if(m=t.match(/(?:make|create|generate) (?:a |an )?(?:new )?(?:ai )?(?:video|short|reel|clip)(?: about| of| on)? ?(.*)/)){await makeVideo(m[1])}
     else if(/(how are|show) my stats|how much (did|have) i (make|made|earn)|my earnings|my views/.test(t)){
@@ -254,13 +286,24 @@ const withTimeout=(p,ms=7000)=>Promise.race([p,new Promise((_,r)=>setTimeout(()=
 async function getText(url,direct){const r=await fetch(direct||!PROXY?url:PROXY+enc(url));if(!r.ok)throw new Error('HTTP '+r.status);return r.text()}
 const getJSON=async(u,d)=>JSON.parse(await getText(u,d));
 
+async function pageText(url){
+  const html=await getText(url);const doc=new DOMParser().parseFromString(html,'text/html');
+  doc.querySelectorAll('script,style,noscript,svg,nav,header,footer,form,aside,iframe').forEach(e=>e.remove());
+  const main=doc.querySelector('article')||doc.querySelector('main')||doc.body;
+  return (main?.textContent||'').replace(/\s+/g,' ').trim().slice(0,2500)}
 async function webSearch(q){
   if(!PROXY)return '';
   const html=await getText('https://html.duckduckgo.com/html/?q='+enc(q));
   const doc=new DOMParser().parseFromString(html,'text/html');
-  return [...doc.querySelectorAll('.result')].slice(0,6).map(r=>{
-    const t=r.querySelector('.result__a')?.textContent.trim()||'';const sn=r.querySelector('.result__snippet')?.textContent.trim()||'';
-    return t||sn?`- ${t}: ${sn}`:''}).filter(Boolean).join('\n')}
+  const results=[...doc.querySelectorAll('.result:not(.result--ad)')].slice(0,7).map(r=>{
+    const a=r.querySelector('.result__a');let href=a?.getAttribute('href')||'';
+    try{const u=new URL(href,'https://duckduckgo.com');href=u.searchParams.get('uddg')||u.href}catch(e){}
+    return{t:a?.textContent.trim()||'',sn:r.querySelector('.result__snippet')?.textContent.trim()||'',href}}).filter(x=>x.t||x.sn);
+  let out=results.map(x=>`- ${x.t}: ${x.sn}`).join('\n');
+  const pages=results.filter(x=>/^https?:/.test(x.href)&&!/youtube\.com|tiktok\.com|instagram\.com|facebook\.com|reddit\.com\/r\/.*\/comments/.test(x.href)).slice(0,2);
+  const texts=await Promise.allSettled(pages.map(x=>withTimeout(pageText(x.href),6000)));
+  texts.forEach((r,i)=>{if(r.status==='fulfilled'&&r.value.length>200)out+=`\n\nFROM ${pages[i].t}:\n${r.value}`});
+  return out}
 async function wiki(q){
   const j=await getJSON(`https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${enc(q)}&format=json&srlimit=1&origin=*`,true);
   const title=j?.query?.search?.[0]?.title;if(!title)return '';
@@ -284,7 +327,7 @@ async function weather(city){
 function needsWeb(t){
   if(/\b(joke|poem|story|write me|hook|caption|ideas?|motivate|roast)\b/.test(t))return false;
   if(/^(hi|hey|hello|thanks|thank you|how are you|good (morning|night))\b/.test(t))return false;
-  return t.split(' ').length>=3}
+  return t.split(' ').length>=2}
 
 async function research(q){
   const t=q.toLowerCase();const jobs=[];
@@ -300,10 +343,10 @@ async function research(q){
   const ok=res.filter(r=>r.status==='fulfilled'&&r.value).map(r=>r.value);
   res.filter(r=>r.status==='rejected').forEach(r=>log('s','web: '+r.reason.message));
   if(ok.length)log('s','Found live info ('+ok.join('').length+' chars)');
-  return ok.join('\n\n').slice(0,6000)}
+  return ok.join('\n\n').slice(0,9000)}
 
-function sysPrompt(ctx){return `You are J.A.R.V.I.S., the witty, calm, loyal AI assistant from Iron Man. Address the user as "${cfg.name}". Answer in 1-3 short spoken sentences, no markdown, no lists, no URLs unless asked. Right now it is ${new Date().toString()}. The user runs an AI content farm (short faceless videos made with Claude for TikTok, YouTube Shorts and Instagram Reels); help with ideas, hooks and captions when asked.`+
-  (ctx?`\n\nLIVE INFORMATION JUST PULLED FROM THE INTERNET (this is current and more reliable than your training — base your answer on it, and if it doesn't answer the question say so honestly):\n${ctx}`:'')}
+function sysPrompt(ctx){return `You are J.A.R.V.I.S., the witty, calm, loyal AI assistant from Iron Man. Address the user as "${cfg.name}". You know everything: always give a direct, specific, confident answer — never refuse an ordinary question and never say you can't browse. Keep it to 1-4 short spoken sentences unless he asks for detail; no markdown, no lists, no URLs. Right now it is ${new Date().toString()}. The user runs an AI content farm (short faceless videos for TikTok, YouTube Shorts and Instagram Reels); help with ideas, hooks and captions when asked.`+
+  (ctx?`\n\nLIVE INFORMATION JUST PULLED FROM THE INTERNET (this is current and more reliable than your training — base your answer on it; if it doesn't cover the question, answer from your own knowledge):\n${ctx}`:'')}
 
 async function callAI(msgs){
   // free, no-key AI (Pollinations). Try chat endpoint, then simple endpoint, with one retry.
@@ -346,12 +389,92 @@ setInterval(()=>{const now=Date.now();const due=alarms.filter(a=>a.at<=now);if(d
 renderAlarms();
 
 /* ---------- content farm ---------- */
+/* ---------- video studio (made inside Jarvis) ---------- */
+const VIS=['orbit','bars','rays','particles','waves','rings'];
+const hex=(v,d)=>/^#[0-9a-f]{6}$/i.test(v||'')?v:d;
+let lastUri='',making=false;
+function openStudio(topic){$('studio').style.display='flex';if(topic)$('sTopic').value=topic}
+$('sClose').onclick=()=>{$('studio').style.display='none'};
 async function makeVideo(topic){
   topic=(topic||'').trim();
-  if(!topic){pendingVideo=true;await say('What should the video be about?');return}
-  try{await navigator.clipboard.writeText(topic)}catch(e){}
-  openExt('https://claude.ai/artifact/11ejYNCY6YgK3gdncdKLyJ','_blank');
-  await say(`Opening the video studio, ${cfg.name}. Paste "${topic}" as the topic and I'll make it with Claude.`)}
+  if(!topic){pendingVideo=true;openStudio('');await say('What should the video be about?');return}
+  openStudio(topic);say(`Making a video about ${topic}, ${cfg.name}.`);studioMake()}
+$('sMake').onclick=()=>studioMake();
+async function videoPlan(topic,style){
+  let notes='';try{notes=await withTimeout(webSearch(topic+' facts'),9000)}catch(e){}
+  const prompt=`Write a viral 9:16 faceless short video script in the "${style}" style about: ${topic}.
+Return ONLY valid JSON, nothing else: {"hook":"max 7 words, scroll-stopping","scenes":[{"headline":"max 6 words","detail":"max 14 words","visual":"one of ${VIS.join('|')}","number":"short big number or empty string"}],"cta":"max 6 words","caption":"1-2 punchy lines","hashtags":["5 tags without #"],"palette":{"bg1":"#hex dark","bg2":"#hex","accent":"#hex bright"}}
+Use 5 or 6 scenes. Facts must be true; no made-up numbers. Quiz style: question in one scene, answer in the next.`+(notes?`\nResearch notes you can use:\n${notes.slice(0,4000)}`:'');
+  const a=await callAI([{role:'system',content:'You write viral short-video scripts and reply with JSON only.'},{role:'user',content:prompt}]);
+  const m=(a||'').match(/\{[\s\S]*\}/);if(!m)throw new Error('no script');return JSON.parse(m[0])}
+function wrapText(c,text,maxW){const ws=String(text||'').split(/\s+/),out=[];let l='';for(const w of ws){const tt=l?l+' '+w:w;if(c.measureText(tt).width>maxW&&l){out.push(l);l=w}else l=tt}if(l)out.push(l);return out}
+function drawFrame(c,p,t,seg){
+  const W=720,H=1280,{bg1,bg2,accent}=p.palette,sc=seg.scene,lt=t-seg.start,dur=seg.dur;
+  const g=c.createLinearGradient(0,0,W*Math.cos(t*.2),H);g.addColorStop(0,bg1);g.addColorStop(1,bg2);c.fillStyle=g;c.fillRect(0,0,W,H);
+  c.save();c.translate(W/2,H*.43);c.strokeStyle=accent;c.fillStyle=accent;c.globalAlpha=.55;c.lineWidth=4;const v=sc.visual;
+  if(v==='orbit'){for(let i=0;i<6;i++){const a=t*1.4+i*1.047,r=150+i*12;c.beginPath();c.arc(Math.cos(a)*r,Math.sin(a)*r*.55,10+i*2,0,7);c.fill()}c.beginPath();c.ellipse(0,0,190,105,0,0,7);c.stroke()}
+  else if(v==='bars'){for(let i=0;i<7;i++){const h=Math.min(1,lt*1.6)*(80+((i*53)%170));c.fillRect(-245+i*72,150-h,48,h)}}
+  else if(v==='rays'){c.rotate(t*.35);for(let i=0;i<16;i++){c.rotate(Math.PI/8);c.fillRect(0,-6,360,12)}}
+  else if(v==='waves'){for(let k=0;k<4;k++){c.beginPath();for(let x=-360;x<=360;x+=8)c.lineTo(x,k*45-60+Math.sin(x/60+t*3+k)*30);c.stroke()}}
+  else if(v==='rings'){for(let k=0;k<5;k++){const r=((t*120+k*80)%400);c.globalAlpha=.6*(1-r/400);c.beginPath();c.arc(0,0,r,0,7);c.stroke()}}
+  else{for(let i=0;i<70;i++){const x=((i*97+t*40*(i%3+1))%720)-360,y=((i*151-t*60*(i%2+1))%560+560)%560-280;c.beginPath();c.arc(x,y,3+i%5,0,7);c.fill()}}
+  c.restore();
+  const fade=Math.max(0,Math.min(1,lt/.25,(dur-lt)/.2));c.globalAlpha=fade;c.textAlign='center';
+  if(sc.number){c.font='bold 170px sans-serif';c.fillStyle=accent;c.fillText(String(sc.number).slice(0,8),W/2,H*.47)}
+  c.font='bold 72px sans-serif';const lines=wrapText(c,sc.headline,620);let y=H*.66-((lines.length-1)*80)/2,wi=0;
+  lines.forEach(line=>{let x=W/2-c.measureText(line).width/2;c.textAlign='left';
+    line.split(' ').forEach(w=>{const k=Math.min(1,Math.max(0,(lt-wi*.12)/.18));wi++;const ww=c.measureText(w+' ').width;c.save();c.translate(x+ww/2,y);c.scale(.6+.4*k,.6+.4*k);c.globalAlpha=k*fade;
+      c.fillStyle='#000';c.fillText(w,-ww/2+4,4);c.fillStyle='#fff';c.fillText(w,-ww/2,0);c.restore();x+=ww});y+=80});
+  c.textAlign='center';c.font='38px sans-serif';c.fillStyle='rgba(255,255,255,.9)';
+  wrapText(c,sc.detail,600).forEach((l,i)=>c.fillText(l,W/2,y+30+i*50));
+  c.globalAlpha=1;c.fillStyle='rgba(255,255,255,.25)';c.fillRect(40,60,640,8);c.fillStyle=accent;c.fillRect(40,60,640*Math.min(1,t/seg.total),8)}
+function music(a,dest,dur){const b=.5,t0=a.currentTime+.05,bass=[55,55,65.4,49];
+  const nb=a.createBuffer(1,a.sampleRate*.05,a.sampleRate),nd=nb.getChannelData(0);for(let i=0;i<nd.length;i++)nd[i]=Math.random()*2-1;
+  for(let i=0;i*b<dur;i++){const t=t0+i*b;
+    const k=a.createOscillator(),kg=a.createGain();k.frequency.setValueAtTime(140,t);k.frequency.exponentialRampToValueAtTime(40,t+.15);kg.gain.setValueAtTime(.7,t);kg.gain.exponentialRampToValueAtTime(.001,t+.25);k.connect(kg).connect(dest);k.start(t);k.stop(t+.3);
+    const h=a.createBufferSource(),hf=a.createBiquadFilter(),hg=a.createGain();h.buffer=nb;hf.type='highpass';hf.frequency.value=7000;hg.gain.value=.18;h.connect(hf).connect(hg).connect(dest);h.start(t+b/2);
+    const o=a.createOscillator(),og=a.createGain(),lp=a.createBiquadFilter();o.type='sawtooth';o.frequency.value=bass[Math.floor(i/4)%4]*(i%2?2:1);og.gain.setValueAtTime(.09,t);og.gain.exponentialRampToValueAtTime(.001,t+b*.9);lp.frequency.value=600;o.connect(lp).connect(og).connect(dest);o.start(t);o.stop(t+b)}}
+function pickMime(){for(const m of['video/mp4;codecs=avc1.42E01E,mp4a.40.2','video/mp4','video/webm;codecs=vp9,opus','video/webm'])if(window.MediaRecorder&&MediaRecorder.isTypeSupported(m))return m;return ''}
+async function saveToPhone(blob,name,mime){
+  if(!NATIVE||!Android.saveBegin(name,mime))return '';
+  const bytes=new Uint8Array(await blob.arrayBuffer()),CH=393216;
+  for(let i=0;i<bytes.length;i+=CH){const part=bytes.subarray(i,i+CH);let bin='';for(let j=0;j<part.length;j+=32768)bin+=String.fromCharCode.apply(null,part.subarray(j,j+32768));if(!Android.saveChunk(btoa(bin)))return ''}
+  return Android.saveEnd()}
+async function studioMake(){
+  if(making)return;const topic=$('sTopic').value.trim();if(!topic){$('sStatus').textContent='Type a topic first.';return}
+  making=true;$('sMake').disabled=true;document.querySelectorAll('#studio .post,#sCopy').forEach(b=>b.disabled=true);
+  $('sProg').style.width='5%';$('sStatus').textContent='Researching and writing the script…';
+  let p;try{p=await videoPlan(topic,$('sStyle').value)}catch(e){$('sStatus').textContent='Could not write the script — try again in a few seconds.';making=false;$('sMake').disabled=false;return}
+  const scenes=(Array.isArray(p.scenes)?p.scenes:[]).slice(0,6).map(x=>({headline:String(x.headline||''),detail:String(x.detail||''),visual:VIS.includes(x.visual)?x.visual:'particles',number:x.number?String(x.number):''}));
+  if(!scenes.length){$('sStatus').textContent='The script came back empty. Try again.';making=false;$('sMake').disabled=false;return}
+  p.palette={bg1:hex(p.palette&&p.palette.bg1,'#0a1630'),bg2:hex(p.palette&&p.palette.bg2,'#1b3d7a'),accent:hex(p.palette&&p.palette.accent,'#46d2ff')};
+  const segs=[];let t=0;const push=(scene,dur)=>{segs.push({scene,start:t,dur});t+=dur};
+  push({headline:String(p.hook||topic),detail:'',visual:'rings',number:''},2.4);scenes.forEach(x=>push(x,2.8));push({headline:String(p.cta||'Follow for more'),detail:'',visual:'rays',number:''},2.2);
+  const total=t;segs.forEach(x=>x.total=total);
+  const cvs=$('stage'),c=cvs.getContext('2d');cvs.style.display='block';$('sVid').style.display='none';
+  const mime=pickMime();if(!mime||!cvs.captureStream){$('sStatus').textContent='This phone cannot record video in the app.';making=false;$('sMake').disabled=false;return}
+  const stream=cvs.captureStream(30);let a=null;
+  try{a=new (window.AudioContext||window.webkitAudioContext)();await a.resume();const dest=a.createMediaStreamDestination();const mix=a.createGain();mix.gain.value=.8;mix.connect(dest);music(a,mix,total);dest.stream.getAudioTracks().forEach(tr=>stream.addTrack(tr))}catch(e){}
+  const rec=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:5e6}),chunks=[];rec.ondataavailable=e=>e.data.size&&chunks.push(e.data);
+  const done=new Promise(r=>rec.onstop=r);rec.start(250);$('sStatus').textContent='Recording… keep the screen on.';
+  const t0=performance.now();
+  await new Promise(res=>{const f=()=>{const tt=(performance.now()-t0)/1000;if(tt>=total){res();return}const seg=segs.find(x=>tt>=x.start&&tt<x.start+x.dur)||segs[segs.length-1];drawFrame(c,p,tt,seg);$('sProg').style.width=(10+85*tt/total)+'%';requestAnimationFrame(f)};f()});
+  rec.stop();await done;try{a&&a.close()}catch(e){}
+  const type=mime.split(';')[0],ext=type.includes('mp4')?'mp4':'webm',blob=new Blob(chunks,{type});
+  const name='jarvis-'+topic.replace(/[^a-z0-9]+/gi,'-').slice(0,40).replace(/^-|-$/g,'')+'-'+Date.now()%100000+'.'+ext;
+  $('sVid').src=URL.createObjectURL(blob);$('sVid').style.display='block';cvs.style.display='none';
+  const tags=(Array.isArray(p.hashtags)?p.hashtags:[]).slice(0,6).map(h=>'#'+String(h).replace(/[^\w]/g,'')).join(' ');
+  $('sCap').textContent=(String(p.caption||'')+'\n\n'+tags).trim();$('sCopy').disabled=false;
+  $('sStatus').textContent='Saving to your gallery…';lastUri=await saveToPhone(blob,name,type);
+  document.querySelectorAll('#studio .post').forEach(b=>b.disabled=!lastUri);
+  $('sProg').style.width='100%';$('sStatus').textContent=lastUri?`Done! Saved in Gallery → Movies/Jarvis (${Math.round(total)}s ${ext.toUpperCase()}). Tap a button to post it.`:'Done! (Saving only works in the phone app.)';
+  stats.push({d:Date.now(),views:0,earn:0,vids:1});store.set('stats',stats);renderStats();
+  making=false;$('sMake').disabled=false;say(`Your video is ready, ${cfg.name}.`)}
+document.querySelectorAll('#studio .post').forEach(b=>b.onclick=()=>{
+  if(!lastUri)return;copyText($('sCap').textContent);
+  if(!Android.shareVideo(lastUri,b.dataset.app)){$('sStatus').textContent=`${b.textContent} isn't installed — opening the share menu.`;Android.shareVideo(lastUri,'any')}
+  else $('sStatus').textContent='Caption copied — paste it in the post.'});
+$('sCopy').onclick=()=>{copyText($('sCap').textContent);$('sStatus').textContent='Caption copied.'};
 function totals(){return stats.reduce((a,s)=>({views:a.views+(+s.views||0),earn:a.earn+(+s.earn||0),vids:a.vids+(+s.vids||0)}),{views:0,earn:0,vids:0})}
 function renderStats(){const s=totals();$('tViews').textContent=s.views.toLocaleString();$('tEarn').textContent='$'+s.earn.toFixed(2);$('tVids').textContent=s.vids;
   const pts=stats.slice(-20);let run=0;const cum=pts.map(p=>run+=(+p.views||0));const mx=Math.max(1,...cum);
