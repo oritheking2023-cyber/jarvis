@@ -125,7 +125,7 @@
         "Jarvis, set a timer for 10 minutes"<br>
         "Jarvis, open TikTok" (any app on your phone)<br>
         "Jarvis, play lofi music on YouTube"<br>
-        "Jarvis, make a video about ..."<br>
+        "Jarvis, make a video about ..." / "make a things to do in this town video"<br>
         "Jarvis, give me 5 video ideas"<br>
         "Jarvis, how are my stats"<br>
         "Jarvis, what's the weather" / "latest news"<br>
@@ -152,7 +152,7 @@
   <div class="panel sbox">
     <h3>VIDEO STUDIO</h3>
     <div class="flex"><input id="sTopic" placeholder="Topic, e.g. 5 crazy facts about sharks"></div>
-    <div class="flex" style="margin-top:8px"><select id="sStyle" style="flex:1"><option value="facts">Facts</option><option value="motivation">Motivation</option><option value="quiz">Quiz</option><option value="story">Mini story</option><option value="tips">Tips</option></select><button id="sMake">MAKE VIDEO</button></div>
+    <div class="flex" style="margin-top:8px"><select id="sStyle" style="flex:1"><option value="facts">Facts</option><option value="motivation">Motivation</option><option value="quiz">Quiz</option><option value="story">Mini story</option><option value="tips">Tips</option><option value="places">Places / things to do</option></select><button id="sMake">MAKE VIDEO</button></div>
     <div class="bar" style="margin-top:10px"><i id="sProg" style="width:0"></i></div>
     <div id="sStatus" class="lbl" style="margin-bottom:8px">Type a topic and tap MAKE VIDEO.</div>
     <canvas id="stage" width="720" height="1280"></canvas>
@@ -243,6 +243,19 @@ const words={one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:
 const num=s=>words[s]!==undefined?words[s]:parseFloat(s);
 
 let pendingVideo=false;
+function isVideoAsk(t){
+  if(!/\b(video|videos|vid|vids|short|shorts|reel|reels|tiktok|clip)\b/.test(t))return false;
+  if(!/\b(make|create|generate|do|film|record|produce|build|edit)\b/.test(t))return false;
+  return !/^(what|why|how|which|should|give|tell|explain|can you explain|is|are|do you think)\b/.test(t)}
+let cityCache='';
+async function myCity(){if(cfg.city)return cfg.city;if(cityCache)return cityCache;
+  try{const ip=await withTimeout(getJSON('https://ipwho.is/',true),5000);cityCache=ip.city||''}catch(e){}return cityCache}
+async function videoTopic(t){
+  let x=' '+t+' ';
+  x=x.replace(/\b(please|jarvis|can you|could you|i want|i wanna|let's|lets|make|create|generate|film|record|produce|build|edit|me|a|an|new|ai|viral|tiktok|youtube|short|shorts|reel|reels|video|videos|vid|vids|clip|type of|kind of|style|about|on|for|one)\b/g,' ').replace(/\s+/g,' ').trim();
+  if(/^do\b/.test(x))x='things to '+x;
+  if(/\b(this town|my town|my city|this city|this place|here|near me|around me)\b/.test(x)){const c=await myCity();if(c)x=x.replace(/\b(this town|my town|my city|this city|this place|here|near me|around me)\b/,'in '+c).replace(/\bin in\b/,'in')}
+  return x.replace(/^(of|the)\s+/,'').trim()}
 async function handle(text){
   if(pendingVideo){pendingVideo=false;log('u',text);return makeVideo(text)}
   $('heard').textContent='“'+text+'”';log('u',text);setStatus('PROCESSING...');
@@ -260,6 +273,7 @@ async function handle(text){
       const d=new Date();d.setHours(h,mi,0,0);if(d<=new Date())d.setDate(d.getDate()+1);
       if(NATIVE)Android.setAlarm(h,mi,'Jarvis alarm');else addAlarm(d.getTime(),'Alarm');
       await say(`Alarm set for ${d.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}${d.getDate()!==new Date().getDate()?' tomorrow':''}. ${NATIVE?"It's in your phone's clock, so it rings even if I'm closed.":"Keep me running and I'll wake you."}`)}
+    else if(isVideoAsk(t)){await makeVideo(await videoTopic(t))}
     else if(/(cancel|delete|clear) (all )?(alarm|timer)s?/.test(t)){alarms=[];saveAlarms();await say('All alarms cleared.')}
     else if(m=t.match(/^(?:play|search|find|look up|show me) (.+?) on youtube$/)||t.match(/^(?:search )?youtube (?:for )?(.+)/)){
       const q=m[1].trim();if(NATIVE&&Android.youtubeSearch(q))await say(`Searching YouTube for ${q}.`);else{openExt('https://www.youtube.com/results?search_query='+encodeURIComponent(q));await say(`Searching YouTube for ${q}.`)}}
@@ -269,7 +283,6 @@ async function handle(text){
       const key=site.replace(/\s/g,'');const url=map[key]||(key.includes('.')?key:key+'.com');
       openExt('https://'+url,'_blank');await say(NATIVE?`I couldn't find a ${site} app on your phone, so I'm opening the website.`:`Opening ${site}.`)}
     else if(m=t.match(/^(?:search|google|look up)(?: for)? (.+)/)){openExt('https://www.google.com/search?q='+encodeURIComponent(m[1]),'_blank');await say(`Searching for ${m[1]}.`)}
-    else if(m=t.match(/(?:make|create|generate) (?:a |an )?(?:new )?(?:ai )?(?:video|short|reel|clip)(?: about| of| on)? ?(.*)/)){await makeVideo(m[1])}
     else if(/(how are|show) my stats|how much (did|have) i (make|made|earn)|my earnings|my views/.test(t)){
       const s=totals();await say(`You have ${s.views.toLocaleString()} total views, ${s.vids} videos posted, and ${s.earn.toLocaleString(undefined,{style:'currency',currency:'USD'})} earned.`)}
     else if(/^(stop|shut up|quiet|be quiet)$/.test(t)){NATIVE?Android.stopSpeaking():window.speechSynthesis&&speechSynthesis.cancel();stopRing()}
@@ -393,7 +406,7 @@ renderAlarms();
 const VIS=['orbit','bars','rays','particles','waves','rings'];
 const hex=(v,d)=>/^#[0-9a-f]{6}$/i.test(v||'')?v:d;
 let lastUri='',making=false;
-function openStudio(topic){$('studio').style.display='flex';if(topic)$('sTopic').value=topic}
+function openStudio(topic){$('studio').style.display='flex';if(topic){$('sTopic').value=topic;const tl=topic.toLowerCase();$('sStyle').value=/things to do|places|visit|spots|where to|restaurants|cafes|in [a-z]+$/.test(tl)?'places':/quiz|guess/.test(tl)?'quiz':/motivat|discipline|grind|mindset/.test(tl)?'motivation':/tips|how to/.test(tl)?'tips':/story/.test(tl)?'story':'facts'}}
 $('sClose').onclick=()=>{$('studio').style.display='none'};
 async function makeVideo(topic){
   topic=(topic||'').trim();
@@ -404,7 +417,7 @@ async function videoPlan(topic,style){
   let notes='';try{notes=await withTimeout(webSearch(topic+' facts'),9000)}catch(e){}
   const prompt=`Write a viral 9:16 faceless short video script in the "${style}" style about: ${topic}.
 Return ONLY valid JSON, nothing else: {"hook":"max 7 words, scroll-stopping","scenes":[{"headline":"max 6 words","detail":"max 14 words","visual":"one of ${VIS.join('|')}","number":"short big number or empty string"}],"cta":"max 6 words","caption":"1-2 punchy lines","hashtags":["5 tags without #"],"palette":{"bg1":"#hex dark","bg2":"#hex","accent":"#hex bright"}}
-Use 5 or 6 scenes. Facts must be true; no made-up numbers. Quiz style: question in one scene, answer in the next.`+(notes?`\nResearch notes you can use:\n${notes.slice(0,4000)}`:'');
+Use 5 or 6 scenes. Facts must be true; no made-up numbers. Quiz style: question in one scene, answer in the next. Places style: each scene is one real, specific place or activity (put its name in the headline).`+(notes?`\nResearch notes you can use:\n${notes.slice(0,4000)}`:'');
   const a=await callAI([{role:'system',content:'You write viral short-video scripts and reply with JSON only.'},{role:'user',content:prompt}]);
   const m=(a||'').match(/\{[\s\S]*\}/);if(!m)throw new Error('no script');return JSON.parse(m[0])}
 function wrapText(c,text,maxW){const ws=String(text||'').split(/\s+/),out=[];let l='';for(const w of ws){const tt=l?l+' '+w:w;if(c.measureText(tt).width>maxW&&l){out.push(l);l=w}else l=tt}if(l)out.push(l);return out}
