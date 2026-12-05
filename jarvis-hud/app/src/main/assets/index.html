@@ -622,10 +622,12 @@ async function townMake(topic){
     const lt=Math.max(0,tt-L.start),prog=Math.min(.999,lt/Math.max(.1,L.dur-.3));
     W.crowd.children.forEach(a=>{poseAvatar(a,L.crowd,tt,a.userData.ph);if(L.crowd==='walk'||L.crowd==='run'){a.rotation.y=Math.PI/2;a.position.x=((a.position.x+12+(L.crowd==='run'?.25:.08))%26)-12}});
     const ha=L.hero==='none'?'idle':L.hero;poseAvatar(W.hero,ha,tt,0);
+    if(ha==='sleep'){W.hero.position.x=7;W.hero.position.z=1.6;W.hero.position.y+=1.2;W.props.bedroom.visible=true}else{W.hero.position.x=0;W.hero.position.z=3}
     W.ball.visible=W.hero.visible&&ha==='dribble';if(W.ball.visible)W.ball.position.set(1.7,.45+Math.abs(Math.sin(tt*9))*2.4,3.6);
     const pg=W.props.party;if(pg.visible){pg.userData.lights.forEach((l,i)=>l.intensity=1+Math.abs(Math.sin(tt*6+i)));pg.userData.ball.rotation.y=tt}
     const heroShot=L.crowd==='none';const k=lt*.6,v=li%3;
-    if(heroShot){cam.position.set((v-1)*2.5+Math.sin(k)*.4,4.6,9.5-k*.8);cam.lookAt(0,(ha==='sleep'?1:3.6),3)}
+    if(heroShot&&ha==='sleep'){cam.position.set(11-k*.5,8,9);cam.lookAt(7,1.5,-1)}
+    else if(heroShot){cam.position.set((v-1)*3+Math.sin(k)*.5,5.2,14-k*.7);cam.lookAt(0,3,3)}
     else{cam.position.set((v-1)*6-k*.8,8+v,24-k*1.2);cam.lookAt(0,2.5,0)}
     renderer.render(W.scene,cam);c.drawImage(glc,0,0);
     const vg=c.createLinearGradient(0,700,0,1280);vg.addColorStop(0,'rgba(0,0,0,0)');vg.addColorStop(1,'rgba(0,0,0,.35)');c.fillStyle=vg;c.fillRect(0,700,720,580);
