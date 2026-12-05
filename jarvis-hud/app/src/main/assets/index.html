@@ -156,11 +156,11 @@
     <h3>VIDEO STUDIO</h3>
     <div class="flex"><input id="sTopic" placeholder="Topic, e.g. 5 crazy facts about sharks"></div>
     <div class="flex" style="margin-top:8px"><select id="sStyle" style="flex:1"><option value="facts">Facts</option><option value="town">In This Town (3D story)</option><option value="motivation">Motivation</option><option value="quiz">Quiz</option><option value="story">Mini story</option><option value="tips">Tips</option><option value="places">Places / things to do</option></select><button id="sMake">MAKE VIDEO</button></div>
-    <div class="flex" style="margin-top:8px"><button id="clipBtn" style="flex:1">🎬 USE MY CLIP AS BACKGROUND (optional)</button><button id="clipClear" hidden>✕</button></div>
+    <div class="flex" style="margin-top:8px"><button id="clipBtn" style="flex:1">+ Add my own clip (optional — Jarvis makes the background himself)</button><button id="clipClear" hidden>✕</button></div>
     <input type="file" id="clipFile" accept="video/*" hidden>
     <div id="clipName" class="lbl" style="margin-top:6px"></div>
     <div class="bar" style="margin-top:10px"><i id="sProg" style="width:0"></i></div>
-    <div id="sStatus" class="lbl" style="margin-bottom:8px">Type a topic and tap MAKE VIDEO.</div>
+    <div id="sStatus" class="lbl" style="margin-bottom:8px">Type a topic and tap MAKE VIDEO — Jarvis does the rest.</div>
     <canvas id="stage" width="720" height="1280"></canvas>
     <video id="sVid" controls playsinline></video>
     <div id="sCap" class="cap"></div>
@@ -453,14 +453,18 @@ $('sMake').onclick=()=>studioMake();
 async function videoPlan(topic,style){
   let notes='';try{notes=await withTimeout(webSearch(topic+' facts'),9000)}catch(e){}
   const prompt=`Write a viral 9:16 faceless short video script in the "${style}" style about: ${topic}.
-Return ONLY valid JSON, nothing else: {"hook":"max 7 words, scroll-stopping","scenes":[{"headline":"max 6 words","detail":"max 14 words","visual":"one of ${VIS.join('|')}","number":"short big number or empty string"}],"cta":"max 6 words","caption":"1-2 punchy lines","hashtags":["5 tags without #"],"palette":{"bg1":"#hex dark","bg2":"#hex","accent":"#hex bright"}}
+Return ONLY valid JSON, nothing else: {"hook":"max 7 words, scroll-stopping","hookImage":"short visual description for an AI picture behind the hook","scenes":[{"headline":"max 6 words","detail":"max 14 words","image":"short visual description for an AI picture of this scene, no text","visual":"one of ${VIS.join('|')}","number":"short big number or empty string"}],"cta":"max 6 words","caption":"1-2 punchy lines","hashtags":["5 tags without #"],"palette":{"bg1":"#hex dark","bg2":"#hex","accent":"#hex bright"}}
 Use 5 or 6 scenes. Facts must be true; no made-up numbers. Quiz style: question in one scene, answer in the next. Places style: each scene is one real, specific place or activity (put its name in the headline).`+(notes?`\nResearch notes you can use:\n${notes.slice(0,4000)}`:'');
   const a=await callAI([{role:'system',content:'You write viral short-video scripts and reply with JSON only.'},{role:'user',content:prompt}]);
   const m=(a||'').match(/\{[\s\S]*\}/);if(!m)throw new Error('no script');return JSON.parse(m[0])}
+async function aiImage(desc,seed){const u=`https://image.pollinations.ai/prompt/${enc(String(desc).slice(0,200)+', vibrant, cinematic lighting, vertical composition, no text, no words')}?width=720&height=1280&nologo=true&seed=${seed}`;
+  const r=await withTimeout(fetch(u),45000);if(!r.ok)throw new Error('img');return await createImageBitmap(await r.blob())}
+function drawImg(c,img,z){const s=Math.max(720/img.width,1280/img.height)*z,w=img.width*s,h=img.height*s;c.drawImage(img,(720-w)/2,(1280-h)/2,w,h)}
 function wrapText(c,text,maxW){const ws=String(text||'').split(/\s+/),out=[];let l='';for(const w of ws){const tt=l?l+' '+w:w;if(c.measureText(tt).width>maxW&&l){out.push(l);l=w}else l=tt}if(l)out.push(l);return out}
 function drawFrame(c,p,t,seg,bg){
   const W=720,H=1280,{bg1,bg2,accent}=p.palette,sc=seg.scene,lt=t-seg.start,dur=seg.dur;
-  if(bg){drawCover(c,bg);c.fillStyle='rgba(0,0,0,.38)';c.fillRect(0,0,W,H)}else{
+  if(bg){drawCover(c,bg);c.fillStyle='rgba(0,0,0,.38)';c.fillRect(0,0,W,H)}
+  else if(seg.img){drawImg(c,seg.img,1.25+.12*Math.min(1,lt/dur));const sh=c.createLinearGradient(0,0,0,H);sh.addColorStop(0,'rgba(0,0,0,.15)');sh.addColorStop(.5,'rgba(0,0,0,.35)');sh.addColorStop(1,'rgba(0,0,0,.7)');c.fillStyle=sh;c.fillRect(0,0,W,H)}else{
   const g=c.createLinearGradient(0,0,W*Math.cos(t*.2),H);g.addColorStop(0,bg1);g.addColorStop(1,bg2);c.fillStyle=g;c.fillRect(0,0,W,H);
   c.save();c.translate(W/2,H*.43);c.strokeStyle=accent;c.fillStyle=accent;c.globalAlpha=.55;c.lineWidth=4;const v=sc.visual;
   if(v==='orbit'){for(let i=0;i<6;i++){const a=t*1.4+i*1.047,r=150+i*12;c.beginPath();c.arc(Math.cos(a)*r,Math.sin(a)*r*.55,10+i*2,0,7);c.fill()}c.beginPath();c.ellipse(0,0,190,105,0,0,7);c.stroke()}
@@ -498,12 +502,16 @@ async function studioMake(){
     if(r)await finishVideo(r.blob,r.type,r.caption,r.total,topic);making=false;$('sMake').disabled=false;return}
   $('sProg').style.width='5%';$('sStatus').textContent='Researching and writing the script…';
   let p;try{p=await videoPlan(topic,$('sStyle').value)}catch(e){$('sStatus').textContent='Could not write the script — try again in a few seconds.';making=false;$('sMake').disabled=false;return}
-  const scenes=(Array.isArray(p.scenes)?p.scenes:[]).slice(0,6).map(x=>({headline:String(x.headline||''),detail:String(x.detail||''),visual:VIS.includes(x.visual)?x.visual:'particles',number:x.number?String(x.number):''}));
+  const scenes=(Array.isArray(p.scenes)?p.scenes:[]).slice(0,6).map(x=>({headline:String(x.headline||''),detail:String(x.detail||''),visual:VIS.includes(x.visual)?x.visual:'particles',number:x.number?String(x.number):'',image:String(x.image||x.headline||topic)}));
   if(!scenes.length){$('sStatus').textContent='The script came back empty. Try again.';making=false;$('sMake').disabled=false;return}
   p.palette={bg1:hex(p.palette&&p.palette.bg1,'#0a1630'),bg2:hex(p.palette&&p.palette.bg2,'#1b3d7a'),accent:hex(p.palette&&p.palette.accent,'#46d2ff')};
   const segs=[];let t=0;const push=(scene,dur)=>{segs.push({scene,start:t,dur});t+=dur};
-  push({headline:String(p.hook||topic),detail:'',visual:'rings',number:''},2.4);scenes.forEach(x=>push(x,2.8));push({headline:String(p.cta||'Follow for more'),detail:'',visual:'rays',number:''},2.2);
+  push({headline:String(p.hook||topic),detail:'',visual:'rings',number:'',image:String(p.hookImage||topic)},2.4);scenes.forEach(x=>push(x,2.8));push({headline:String(p.cta||'Follow for more'),detail:'',visual:'rays',number:''},2.2);
   const total=t;segs.forEach(x=>x.total=total);
+  if(!clipURL){let got=0;const want=segs.filter(x=>x.scene.image);$('sStatus').textContent=`Painting the backgrounds (0/${want.length})…`;
+    const seed=Math.floor(Math.random()*1e6);
+    await Promise.all(want.map((x,i)=>aiImage(x.scene.image,seed+i).then(img=>{x.img=img}).catch(()=>{}).finally(()=>{got++;$('sStatus').textContent=`Painting the backgrounds (${got}/${want.length})…`;$('sProg').style.width=(5+5*got/want.length)+'%'})));
+    const last=segs[segs.length-1],prev=segs[segs.length-2];if(!last.img&&prev&&prev.img)last.img=prev.img}
   const cvs=$('stage'),c=cvs.getContext('2d');cvs.style.display='block';$('sVid').style.display='none';
   const mime=pickMime();if(!mime||!cvs.captureStream){$('sStatus').textContent='This phone cannot record video in the app.';making=false;$('sMake').disabled=false;return}
   const bg=await clipEl();
