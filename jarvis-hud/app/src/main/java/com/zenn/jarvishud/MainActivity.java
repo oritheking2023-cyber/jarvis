@@ -53,6 +53,8 @@ import java.util.Map;
 public class MainActivity extends Activity {
     private static final String HOST = "jarvis.app";
     private static final int REQ_MIC = 7;
+    private static final int REQ_FILE = 9;
+    private android.webkit.ValueCallback<Uri[]> fileCb;
 
     private WebView web;
     private TextToSpeech tts;
@@ -142,6 +144,13 @@ public class MainActivity extends Activity {
         web.addJavascriptInterface(new Bridge(), "Android");
         web.setWebChromeClient(new WebChromeClient() {
             @Override public void onPermissionRequest(PermissionRequest request) { request.grant(request.getResources()); }
+            @Override public boolean onShowFileChooser(WebView v, android.webkit.ValueCallback<Uri[]> cb, FileChooserParams params) {
+                if (fileCb != null) fileCb.onReceiveValue(null);
+                fileCb = cb;
+                try { startActivityForResult(params.createIntent(), REQ_FILE); }
+                catch (Exception e) { fileCb = null; return false; }
+                return true;
+            }
         });
         web.setWebViewClient(new WebViewClient() {
             @Override
@@ -417,6 +426,15 @@ public class MainActivity extends Activity {
     public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
         super.onRequestPermissionsResult(code, perms, results);
         if (code == REQ_MIC && results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED && wantListening) startRecognizer();
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req == REQ_FILE && fileCb != null) {
+            fileCb.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(res, data));
+            fileCb = null;
+        }
     }
 
     @Override protected void onPause() { super.onPause(); stopRecognizer(); muteBeep(false); }
