@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>J.A.R.V.I.S.</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root{--c:#3fd0ff;--c2:#1a8cff;--dim:#0b2a44;--bg:#020814;--warn:#ffb340;--ok:#4dff9a}
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%;background:radial-gradient(ellipse at center,#06203a 0%,var(--bg) 70%);color:var(--c);font-family:"Consolas","Courier New",monospace;overflow:hidden}
+  body:before{content:"";position:fixed;inset:0;background:repeating-linear-gradient(0deg,rgba(63,208,255,.03) 0 1px,transparent 1px 3px);pointer-events:none}
+  .grid{display:grid;grid-template-columns:300px 1fr 320px;grid-template-rows:56px 1fr 190px;gap:14px;height:100vh;padding:14px}
+  .panel{border:1px solid rgba(63,208,255,.35);background:rgba(4,22,40,.55);border-radius:6px;padding:12px;position:relative;overflow:hidden;box-shadow:0 0 18px rgba(26,140,255,.15) inset}
+  .panel h3{font-size:11px;letter-spacing:3px;color:#8fe6ff;margin-bottom:10px;border-bottom:1px solid rgba(63,208,255,.25);padding-bottom:6px}
+  .top{grid-column:1/4;display:flex;align-items:center;justify-content:space-between;padding:0 18px}
+  .title{font-size:20px;letter-spacing:6px;text-shadow:0 0 10px var(--c)}
+  .title small{font-size:10px;letter-spacing:3px;color:#6fb8d8;display:block}
+  .clock{font-size:26px;text-shadow:0 0 10px var(--c);text-align:right}
+  .clock small{display:block;font-size:11px;color:#6fb8d8;letter-spacing:2px}
+  .center{display:flex;flex-direction:column;align-items:center;justify-content:center}
+  canvas#core{width:min(46vh,520px);height:min(46vh,520px)}
+  #status{margin-top:10px;font-size:13px;letter-spacing:4px}
+  #heard{margin-top:8px;font-size:15px;color:#d8f6ff;min-height:22px;text-align:center;max-width:90%}
+  #reply{margin-top:8px;font-size:14px;color:#8fe6ff;min-height:40px;text-align:center;max-width:80%;line-height:1.5}
+  .row{display:flex;justify-content:space-between;font-size:12px;padding:4px 0;border-bottom:1px dashed rgba(63,208,255,.12)}
+  .bar{height:6px;background:var(--dim);border-radius:3px;margin:3px 0 8px}
+  .bar i{display:block;height:100%;background:linear-gradient(90deg,var(--c2),var(--c));border-radius:3px;box-shadow:0 0 8px var(--c)}
+  #log{font-size:11px;line-height:1.6;height:100%;overflow-y:auto;color:#9fdcf3}
+  #log .u{color:#fff}#log .j{color:var(--c)}#log .s{color:var(--warn)}
+  .bottom{grid-column:1/4;display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px}
+  button,input,select{font-family:inherit;background:rgba(10,40,70,.8);color:var(--c);border:1px solid rgba(63,208,255,.5);border-radius:4px;padding:6px 9px;font-size:12px}
+  button{cursor:pointer;letter-spacing:1px}button:hover{background:rgba(26,140,255,.35);box-shadow:0 0 10px var(--c)}
+  input{width:100%}
+  .big{font-size:22px;text-shadow:0 0 8px var(--c)}
+  .lbl{font-size:10px;color:#6fb8d8;letter-spacing:2px}
+  .flex{display:flex;gap:8px;align-items:center}
+  #alarms div{display:flex;justify-content:space-between;align-items:center;font-size:12px;padding:3px 0}
+  #alarms button{padding:1px 6px;font-size:10px}
+  #settings{position:fixed;inset:0;background:rgba(0,5,12,.85);display:none;align-items:center;justify-content:center;z-index:9}
+  #settings .panel{width:460px}
+  #settings label{display:block;font-size:11px;margin:10px 0 4px;color:#8fe6ff}
+  #ring{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(255,120,0,.15);z-index:10;flex-direction:column;gap:16px}
+  #ring div{font-size:40px;color:var(--warn);text-shadow:0 0 20px var(--warn)}
+  svg#chart{width:100%;height:70px}
+  @media (max-width:820px){
+    html,body{overflow:auto;height:auto}
+    .grid{display:flex;flex-direction:column;height:auto;padding:10px;gap:10px}
+    .top{flex-wrap:wrap;gap:8px;padding:10px;min-height:auto}
+    .title{font-size:16px;letter-spacing:4px}.clock{font-size:18px}
+    .top .flex{order:3;width:100%}.top .flex button{flex:1;min-height:44px;font-size:14px}
+    canvas#core{width:min(70vw,320px);height:min(70vw,320px)}
+    #reply{max-width:95%}
+    .center .flex{width:100%!important}#typeBox{min-height:44px;font-size:16px}
+    .bottom{display:flex;flex-direction:column}
+    #log{max-height:220px}
+    .grid>.panel:nth-of-type(2){order:5}
+    #settings .panel{width:92vw}
+  }
+</style>
+</head>
+<body>
+<div class="grid">
+  <div class="panel top">
+    <div class="title">J.A.R.V.I.S.<small>JUST A RATHER VERY INTELLIGENT SYSTEM</small></div>
+    <div class="flex">
+      <button id="startBtn">▶ ACTIVATE</button>
+      <button onclick="toggleSettings(true)">⚙ SETTINGS</button>
+    </div>
+    <div class="clock"><span id="time">--:--:--</span><small id="date"></small></div>
+  </div>
+
+  <div class="panel">
+    <h3>SYSTEM DIAGNOSTICS</h3>
+    <div class="row"><span>CPU CORES</span><span id="cores">-</span></div>
+    <div class="row"><span>MEMORY</span><span id="mem">-</span></div>
+    <div class="row"><span>NETWORK</span><span id="net">-</span></div>
+    <div class="row"><span>POWER</span><span id="bat">-</span></div>
+    <div class="row"><span>INTERNET</span><span id="aicore">-</span></div>
+    <div class="row"><span>VOICE</span><span id="voiceName">-</span></div>
+    <br>
+    <div class="lbl">NEURAL LOAD</div><div class="bar"><i id="b1" style="width:40%"></i></div>
+    <div class="lbl">SIGNAL</div><div class="bar"><i id="b2" style="width:70%"></i></div>
+    <div class="lbl">UPTIME</div><div class="big" id="uptime">00:00:00</div>
+    <br>
+    <h3>ALARMS & TIMERS</h3>
+    <div id="alarms"><div class="lbl">NONE SET</div></div>
+  </div>
+
+  <div class="center">
+    <canvas id="core" width="600" height="600"></canvas>
+    <div id="status">STANDBY — CLICK ACTIVATE</div>
+    <div id="heard"></div>
+    <div id="reply"></div>
+    <div class="flex" style="margin-top:10px;width:60%">
+      <input id="typeBox" placeholder="Or type a command and press Enter...">
+    </div>
+  </div>
+
+  <div class="panel">
+    <h3>CONTENT FARM // REVENUE</h3>
+    <div class="lbl">TOTAL VIEWS</div><div class="big" id="tViews">0</div>
+    <div class="lbl" style="margin-top:6px">TOTAL EARNINGS</div><div class="big" id="tEarn">$0.00</div>
+    <div class="lbl" style="margin-top:6px">VIDEOS POSTED</div><div class="big" id="tVids">0</div>
+    <svg id="chart" viewBox="0 0 300 70" preserveAspectRatio="none"></svg>
+    <div class="lbl" style="margin:6px 0 4px">LOG TODAY'S NUMBERS</div>
+    <div class="flex"><input id="inViews" placeholder="views" type="number"><input id="inEarn" placeholder="$" type="number" step="0.01"><input id="inVids" placeholder="vids" type="number"></div>
+    <div class="flex" style="margin-top:6px"><button onclick="logStats()">+ ADD</button><button onclick="resetStats()">RESET</button></div>
+    <div class="lbl" style="margin:10px 0 4px">NEW VIDEO (MADE WITH CLAUDE)</div>
+    <div class="flex"><input id="vidTopic" placeholder="topic, e.g. lightning hitting a tree"><button onclick="makeVideo(document.getElementById('vidTopic').value)">GO</button></div>
+  </div>
+
+  <div class="bottom">
+    <div class="panel" style="grid-column:1/3"><h3>COMMS LOG</h3><div id="log"></div></div>
+    <div class="panel">
+      <h3>QUICK COMMANDS</h3>
+      <div style="font-size:11px;line-height:1.55;color:#9fdcf3">
+        "Jarvis, what time is it"<br>
+        "Jarvis, set an alarm for 8 AM"<br>
+        "Jarvis, set a timer for 10 minutes"<br>
+        "Jarvis, open YouTube" / "search for ..."<br>
+        "Jarvis, make a video about ..."<br>
+        "Jarvis, give me 5 video ideas"<br>
+        "Jarvis, how are my stats"<br>
+        "Jarvis, what's the weather" / "latest news"<br>
+        Anything else → live web + AI answer
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="settings">
+  <div class="panel">
+    <h3>SETTINGS</h3>
+    <label>Your name (Jarvis calls you this)</label>
+    <input id="sName">
+    <label>Your city (for weather — leave empty to auto-detect)</label>
+    <input id="sCity">
+    <label>Voice</label>
+    <select id="sVoice" style="width:100%"></select>
+    <div class="flex" style="margin-top:14px"><button onclick="saveSettings()">SAVE</button><button onclick="toggleSettings(false)">CLOSE</button><button onclick="speak('Systems online. At your service.')">TEST VOICE</button></div>
+  </div>
+</div>
+
+<div id="ring"><div id="ringText">ALARM</div><button onclick="stopRing()" style="font-size:20px;padding:12px 30px">STOP</button></div>
+
+<script>
+/* ---------- storage (safe) ---------- */
+const store={get(k,d){try{const v=localStorage.getItem('jarvis_'+k);return v===null?d:JSON.parse(v)}catch(e){return d}},
+             set(k,v){try{localStorage.setItem('jarvis_'+k,JSON.stringify(v))}catch(e){}}};
+let cfg=Object.assign({name:'Sir',city:'',voice:''},store.get('cfg',{}));
+let stats=store.get('stats',[]);   // [{d, views, earn, vids}]
+let alarms=store.get('alarms',[]); // [{id, at, label}]
+const history=[];                  // chat memory for AI
+const $=id=>document.getElementById(id);
+
+/* ---------- log & UI ---------- */
+function log(cls,txt){const d=document.createElement('div');d.className=cls;
+  d.textContent=`[${new Date().toLocaleTimeString()}] ${cls==='u'?'YOU':cls==='j'?'JARVIS':'SYS'}: ${txt}`;
+  $('log').appendChild(d);$('log').scrollTop=1e9}
+function setStatus(t){$('status').textContent=t}
+
+/* ---------- voice out ---------- */
+let voices=[];
+const NATIVE=!!window.Android;
+function openExt(u){if(NATIVE)Android.openUrl(u);else window.open(u,'_blank')}
+function loadVoices(){if(NATIVE||!window.speechSynthesis){$('voiceName').textContent=NATIVE?'ANDROID TTS':'none';return}voices=speechSynthesis.getVoices();const sel=$('sVoice');sel.innerHTML='';
+  voices.forEach(v=>{const o=document.createElement('option');o.value=v.name;o.textContent=`${v.name} (${v.lang})`;sel.appendChild(o)});
+  if(!cfg.voice){const pref=['Microsoft Ryan','Microsoft George','Google UK English Male','Daniel','Microsoft Thomas'];
+    for(const p of pref){const v=voices.find(x=>x.name.includes(p));if(v){cfg.voice=v.name;break}}
+    if(!cfg.voice){const v=voices.find(x=>x.lang==='en-GB')||voices.find(x=>x.lang.startsWith('en'));if(v)cfg.voice=v.name}}
+  sel.value=cfg.voice;$('voiceName').textContent=(cfg.voice||'default').replace('Microsoft ','').slice(0,18)}
+if(window.speechSynthesis&&!NATIVE)speechSynthesis.onvoiceschanged=loadVoices;loadVoices();
+
+let speaking=false;
+function speak(text){
+  if(NATIVE)return new Promise(res=>{speaking=true;window._ttsDone=()=>{speaking=false;window._ttsDone=null;res()};Android.speak(text.replace(/[*#_`]/g,''))});
+  if(!window.speechSynthesis)return Promise.resolve();
+  return new Promise(res=>{
+  speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text.replace(/[*#_`]/g,''));
+  const v=voices.find(x=>x.name===cfg.voice);if(v)u.voice=v;u.rate=1.02;u.pitch=0.9;
+  speaking=true;u.onend=u.onerror=()=>{speaking=false;res()};speechSynthesis.speak(u)})}
+async function say(text){$('reply').textContent=text;log('j',text);await speak(text)}
+
+/* ---------- voice in (wake word) ---------- */
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+let rec=null,active=false,awaitingCommand=false,awaitTimer=null;
+function startListening(){
+  if(NATIVE){Android.startListening();active=true;setStatus('ONLINE — SAY "JARVIS"');return}
+  if(!SR){say('Voice recognition needs Google Chrome or Microsoft Edge. You can still type commands.');return}
+  rec=new SR();rec.lang='en-US';rec.continuous=true;rec.interimResults=false;
+  rec.onresult=e=>{if(!speaking)onHeard(e.results[e.results.length-1][0].transcript.trim())};
+  rec.onerror=e=>{if(e.error==='not-allowed'){say('I need microphone access. Please allow the microphone and click activate again.');active=false}};
+  rec.onend=()=>{if(active)setTimeout(()=>{try{rec.start()}catch(e){}},300)};
+  try{rec.start();active=true;setStatus('ONLINE — SAY "JARVIS"')}catch(e){}
+}
+function onHeard(t){
+    const low=t.toLowerCase();
+    const idx=low.search(/\b(jarvis|jervis|travis|service)\b/);
+    if(awaitingCommand||pendingVideo){clearTimeout(awaitTimer);awaitingCommand=false;handle(t);return}
+    if(idx===-1)return;
+    const cmd=t.slice(idx).replace(/^\w+[,.!?]?\s*/,'').trim();
+    if(cmd.length<2){awaitingCommand=true;setStatus('LISTENING...');speak('Yes?');
+      awaitTimer=setTimeout(()=>{awaitingCommand=false;setStatus('ONLINE — SAY "JARVIS"')},8000)}
+    else handle(cmd)}
+window.onNativeSpeech=t=>{if(!speaking&&t)onHeard(String(t).trim())};
+window.onNativeSpeechError=e=>{active=false;say(e==='not-allowed'?'I need microphone access, sir. Allow it in the app settings.':'Speech recognition is not available on this phone. Install the Google app.')};
+$('startBtn').onclick=()=>{if(active)return;startListening();
+  const h=new Date().getHours();const g=h<12?'Good morning':h<18?'Good afternoon':'Good evening';
+  say(`${g}, ${cfg.name}. All systems online.`)};
+$('typeBox').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.value.trim()){handle(e.target.value.trim());e.target.value=''}});
+
+/* ---------- command brain ---------- */
+const words={one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,eleven:11,twelve:12,fifteen:15,twenty:20,thirty:30,forty:40,'forty-five':45,sixty:60,half:0.5,an:1,a:1};
+const num=s=>words[s]!==undefined?words[s]:parseFloat(s);
+
+let pendingVideo=false;
+async function handle(text){
+  if(pendingVideo){pendingVideo=false;log('u',text);return makeVideo(text)}
+  $('heard').textContent='“'+text+'”';log('u',text);setStatus('PROCESSING...');
+  const t=text.toLowerCase().replace(/[?.!]/g,'');
+  try{
+    let m;
+    if(/what(?:'s| is) the time|what time is it/.test(t)){await say(`It's ${new Date().toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}, ${cfg.name}.`)}
+    else if(/what(?:'s| is) (?:the )?date|what day is it/.test(t)){await say(`Today is ${new Date().toLocaleDateString([], {weekday:'long',month:'long',day:'numeric'})}.`)}
+    else if(m=t.match(/timer (?:for )?([\w.-]+) (second|minute|hour)s?/)){
+      const n=num(m[1]);if(isNaN(n))throw 0;const ms=n*{second:1e3,minute:6e4,hour:36e5}[m[2]];
+      if(NATIVE)Android.setTimer(Math.round(ms/1000),'Jarvis timer');else addAlarm(Date.now()+ms,`Timer ${n} ${m[2]}${n===1?'':'s'}`);await say(`Timer set for ${n} ${m[2]}${n===1?'':'s'}.`)}
+    else if(m=t.match(/(?:alarm|wake me up|remind me)[^\d]*(\d{1,2})(?::|\s)?(\d{2})?\s*(a\.?m\.?|p\.?m\.?|in the morning|at night|in the evening)?/)){
+      let h=+m[1],mi=+(m[2]||0);const ap=(m[3]||'').replace(/\./g,'');
+      if(/pm|night|evening/.test(ap)&&h<12)h+=12; if(/am|morning/.test(ap)&&h===12)h=0;
+      const d=new Date();d.setHours(h,mi,0,0);if(d<=new Date())d.setDate(d.getDate()+1);
+      if(NATIVE)Android.setAlarm(h,mi,'Jarvis alarm');else addAlarm(d.getTime(),'Alarm');
+      await say(`Alarm set for ${d.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}${d.getDate()!==new Date().getDate()?' tomorrow':''}. ${NATIVE?"It's in your phone's clock, so it rings even if I'm closed.":"Keep me running and I'll wake you."}`)}
+    else if(/(cancel|delete|clear) (all )?(alarm|timer)s?/.test(t)){alarms=[];saveAlarms();await say('All alarms cleared.')}
+    else if(m=t.match(/^(?:open|launch|go to) (.+)/)){
+      const site=m[1].trim();const map={youtube:'youtube.com',google:'google.com',gmail:'mail.google.com',instagram:'instagram.com',tiktok:'tiktok.com',discord:'discord.com/app',claude:'claude.ai',openart:'openart.ai',github:'github.com',spotify:'open.spotify.com',netflix:'netflix.com',chatgpt:'chatgpt.com',whatsapp:'web.whatsapp.com'};
+      const key=site.replace(/\s/g,'');const url=map[key]||(key.includes('.')?key:key+'.com');
+      openExt('https://'+url,'_blank');await say(`Opening ${site}.`)}
+    else if(m=t.match(/^(?:search|google|look up)(?: for)? (.+)/)){openExt('https://www.google.com/search?q='+encodeURIComponent(m[1]),'_blank');await say(`Searching for ${m[1]}.`)}
+    else if(m=t.match(/(?:make|create|generate) (?:a |an )?(?:new )?(?:ai )?(?:video|short|reel|clip)(?: about| of| on)? ?(.*)/)){await makeVideo(m[1])}
+    else if(/(how are|show) my stats|how much (did|have) i (make|made|earn)|my earnings|my views/.test(t)){
+      const s=totals();await say(`You have ${s.views.toLocaleString()} total views, ${s.vids} videos posted, and ${s.earn.toLocaleString(undefined,{style:'currency',currency:'USD'})} earned.`)}
+    else if(/^(stop|shut up|quiet|be quiet)$/.test(t)){NATIVE?Android.stopSpeaking():window.speechSynthesis&&speechSynthesis.cancel();stopRing()}
+    else if(/(go to sleep|shut down|deactivate)/.test(t)){active=false;NATIVE?Android.stopListening():rec&&rec.stop();await say('Going offline. Click activate when you need me.');setStatus('STANDBY')}
+    else{await askAI(text)}
+  }catch(e){await askAI(text)}
+  if(active&&!awaitingCommand)setStatus('ONLINE — SAY "JARVIS"');
+}
+
+/* ---------- AI + live web (no keys) ---------- */
+const PROXY=location.protocol.startsWith('http')?'/fetch?url=':null;
+const enc=encodeURIComponent;
+const withTimeout=(p,ms=7000)=>Promise.race([p,new Promise((_,r)=>setTimeout(()=>r(new Error('timeout')),ms))]);
+async function getText(url,direct){const r=await fetch(direct||!PROXY?url:PROXY+enc(url));if(!r.ok)throw new Error('HTTP '+r.status);return r.text()}
+const getJSON=async(u,d)=>JSON.parse(await getText(u,d));
+
+async function webSearch(q){
+  if(!PROXY)return '';
+  const html=await getText('https://html.duckduckgo.com/html/?q='+enc(q));
+  const doc=new DOMParser().parseFromString(html,'text/html');
+  return [...doc.querySelectorAll('.result')].slice(0,6).map(r=>{
+    const t=r.querySelector('.result__a')?.textContent.trim()||'';const sn=r.querySelector('.result__snippet')?.textContent.trim()||'';
+    return t||sn?`- ${t}: ${sn}`:''}).filter(Boolean).join('\n')}
+async function wiki(q){
+  const j=await getJSON(`https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${enc(q)}&format=json&srlimit=1&origin=*`,true);
+  const title=j?.query?.search?.[0]?.title;if(!title)return '';
+  const s=await getJSON('https://en.wikipedia.org/api/rest_v1/page/summary/'+enc(title.replace(/ /g,'_')),true);
+  return s.extract?`Wikipedia "${title}": ${s.extract}`:''}
+async function news(q){
+  if(!PROXY)return '';
+  const xml=await getText(`https://news.google.com/rss/search?q=${enc(q||'top news')}&hl=en-US&gl=US&ceid=US:en`);
+  const doc=new DOMParser().parseFromString(xml,'text/xml');
+  return [...doc.querySelectorAll('item')].slice(0,7).map(i=>`- ${i.querySelector('title')?.textContent} (${new Date(i.querySelector('pubDate')?.textContent).toDateString()})`).join('\n')}
+const WMO={0:'clear sky',1:'mostly clear',2:'partly cloudy',3:'overcast',45:'fog',48:'fog',51:'light drizzle',53:'drizzle',55:'heavy drizzle',61:'light rain',63:'rain',65:'heavy rain',71:'light snow',73:'snow',75:'heavy snow',80:'rain showers',81:'rain showers',82:'violent showers',95:'thunderstorms',96:'thunderstorms with hail',99:'thunderstorms with hail'};
+async function weather(city){
+  let lat,lon,name;
+  city=city||cfg.city;
+  if(city){const g=await getJSON(`https://geocoding-api.open-meteo.com/v1/search?name=${enc(city)}&count=1`,true);const r=g?.results?.[0];if(!r)return '';lat=r.latitude;lon=r.longitude;name=r.name+', '+r.country}
+  else{const ip=await getJSON('https://ipwho.is/',true);lat=ip.latitude;lon=ip.longitude;name=ip.city}
+  const w=await getJSON(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code&timezone=auto&forecast_days=2`,true);
+  const c=w.current,d=w.daily;
+  return `Weather in ${name} now: ${Math.round(c.temperature_2m)}°C (feels ${Math.round(c.apparent_temperature)}°C), ${WMO[c.weather_code]||''}, wind ${Math.round(c.wind_speed_10m)} km/h. Today high ${Math.round(d.temperature_2m_max[0])}°C low ${Math.round(d.temperature_2m_min[0])}°C, rain chance ${d.precipitation_probability_max[0]}%. Tomorrow ${WMO[d.weather_code[1]]||''}, high ${Math.round(d.temperature_2m_max[1])}°C, rain chance ${d.precipitation_probability_max[1]}%.`}
+
+function needsWeb(t){
+  if(/\b(joke|poem|story|write me|hook|caption|ideas?|motivate|roast)\b/.test(t))return false;
+  if(/^(hi|hey|hello|thanks|thank you|how are you|good (morning|night))\b/.test(t))return false;
+  return t.split(' ').length>=3}
+
+async function research(q){
+  const t=q.toLowerCase();const jobs=[];
+  let m=t.match(/weather|temperature|forecast|rain|hot outside|cold outside|umbrella|jacket/);
+  if(m){const c=t.match(/\b(?:in|at|for) ([a-z\s'-]+?)(?: today| tomorrow| now| this week)?$/);jobs.push(weather(c?c[1].trim():''))}
+  else{
+    if(/\bnews|headlines|happening|latest\b/.test(t))jobs.push(news(q.replace(/\b(what's|what is|the|latest|news|headlines|happening|today|tell me|give me|about|on|in)\b/gi,' ').trim()));
+    if(needsWeb(t)){jobs.push(webSearch(q));jobs.push(wiki(q))}
+  }
+  if(!jobs.length)return '';
+  setStatus('SEARCHING THE WEB...');
+  const res=await Promise.allSettled(jobs.map(j=>withTimeout(j)));
+  const ok=res.filter(r=>r.status==='fulfilled'&&r.value).map(r=>r.value);
+  res.filter(r=>r.status==='rejected').forEach(r=>log('s','web: '+r.reason.message));
+  if(ok.length)log('s','Found live info ('+ok.join('').length+' chars)');
+  return ok.join('\n\n').slice(0,6000)}
+
+function sysPrompt(ctx){return `You are J.A.R.V.I.S., the witty, calm, loyal AI assistant from Iron Man. Address the user as "${cfg.name}". Answer in 1-3 short spoken sentences, no markdown, no lists, no URLs unless asked. Right now it is ${new Date().toString()}. The user runs an AI content farm (short faceless videos made with Claude for TikTok, YouTube Shorts and Instagram Reels); help with ideas, hooks and captions when asked.`+
+  (ctx?`\n\nLIVE INFORMATION JUST PULLED FROM THE INTERNET (this is current and more reliable than your training — base your answer on it, and if it doesn't answer the question say so honestly):\n${ctx}`:'')}
+
+async function callAI(msgs){
+  // free, no-key AI (Pollinations). Try chat endpoint, then simple endpoint, with one retry.
+  for(let attempt=0;attempt<2;attempt++){
+    try{const r=await withTimeout(fetch('https://text.pollinations.ai/openai',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'openai',messages:msgs})}),25000);
+      if(r.ok){const j=await r.json();const a=j?.choices?.[0]?.message?.content;if(a)return a}}catch(e){}
+    try{const last=msgs[msgs.length-1].content;
+      const r=await withTimeout(fetch(`https://text.pollinations.ai/${enc(last)}?model=openai&system=${enc(msgs[0].content.slice(0,3500))}`),25000);
+      if(r.ok){const a=await r.text();if(a&&!a.startsWith('{'))return a}}catch(e){}
+    await new Promise(r=>setTimeout(r,4000))}
+  return ''}
+
+async function askAI(q){
+  setStatus('THINKING...');
+  let ctx='';try{ctx=await research(q)}catch(e){}
+  setStatus('THINKING...');
+  history.push({role:'user',text:q});
+  const msgs=[{role:'system',content:sysPrompt(ctx)},...history.slice(-8).map(h=>({role:h.role==='user'?'user':'assistant',content:h.text}))];
+  let ans=await callAI(msgs);
+  if(!ans&&ctx){const first=ctx.split('\n').find(l=>l.trim().length>20)||'';ans=`My AI core is busy, ${cfg.name}, but here's what I found online: ${first.replace(/^- /,'')}`}
+  if(!ans)ans=`I couldn't reach my AI core, ${cfg.name}. Check the internet and try again in a few seconds.`;
+  history.push({role:'model',text:ans});await say(ans.trim());
+}
+
+/* ---------- alarms ---------- */
+function saveAlarms(){store.set('alarms',alarms);renderAlarms()}
+function addAlarm(at,label){alarms.push({id:Date.now()+Math.random(),at,label});saveAlarms()}
+function renderAlarms(){const el=$('alarms');el.innerHTML='';
+  if(!alarms.length){el.innerHTML='<div class="lbl">NONE SET</div>';return}
+  alarms.sort((a,b)=>a.at-b.at).forEach(a=>{const d=document.createElement('div');
+    d.innerHTML=`<span>${a.label} — ${new Date(a.at).toLocaleTimeString([], {hour:'numeric',minute:'2-digit',second:a.label.startsWith('Timer')?'2-digit':undefined})}</span>`;
+    const b=document.createElement('button');b.textContent='X';b.onclick=()=>{alarms=alarms.filter(x=>x.id!==a.id);saveAlarms()};d.appendChild(b);el.appendChild(d)})}
+let ringCtx=null,ringOsc=null,ringLoop=null;
+function ring(label){$('ringText').textContent=label.toUpperCase()+' — '+new Date().toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});$('ring').style.display='flex';
+  try{ringCtx=new (window.AudioContext||window.webkitAudioContext)();let on=true;
+    ringLoop=setInterval(()=>{if(on){ringOsc=ringCtx.createOscillator();const g=ringCtx.createGain();g.gain.value=.25;ringOsc.frequency.value=880;ringOsc.connect(g).connect(ringCtx.destination);ringOsc.start();setTimeout(()=>{try{ringOsc.stop()}catch(e){}},400)}on=!on},500)}catch(e){}
+  speak(`${cfg.name}, it's ${new Date().toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}. ${label==='Alarm'?'Time to wake up.':label+' is done.'}`)}
+function stopRing(){$('ring').style.display='none';clearInterval(ringLoop);try{ringCtx&&ringCtx.close()}catch(e){}}
+setInterval(()=>{const now=Date.now();const due=alarms.filter(a=>a.at<=now);if(due.length){alarms=alarms.filter(a=>a.at>now);saveAlarms();ring(due[0].label)}},1000);
+renderAlarms();
+
+/* ---------- content farm ---------- */
+async function makeVideo(topic){
+  topic=(topic||'').trim();
+  if(!topic){pendingVideo=true;await say('What should the video be about?');return}
+  try{await navigator.clipboard.writeText(topic)}catch(e){}
+  openExt('https://claude.ai/artifact/11ejYNCY6YgK3gdncdKLyJ','_blank');
+  await say(`Opening the video studio, ${cfg.name}. Paste "${topic}" as the topic and I'll make it with Claude.`)}
+function totals(){return stats.reduce((a,s)=>({views:a.views+(+s.views||0),earn:a.earn+(+s.earn||0),vids:a.vids+(+s.vids||0)}),{views:0,earn:0,vids:0})}
+function renderStats(){const s=totals();$('tViews').textContent=s.views.toLocaleString();$('tEarn').textContent='$'+s.earn.toFixed(2);$('tVids').textContent=s.vids;
+  const pts=stats.slice(-20);let run=0;const cum=pts.map(p=>run+=(+p.views||0));const mx=Math.max(1,...cum);
+  const path=cum.map((v,i)=>`${i?'L':'M'}${(cum.length===1?150:i*300/(cum.length-1)).toFixed(1)},${(66-v/mx*60).toFixed(1)}`).join(' ');
+  $('chart').innerHTML=cum.length?`<path d="${path}" fill="none" stroke="#3fd0ff" stroke-width="2"/><path d="${path} L300,70 L0,70Z" fill="rgba(63,208,255,.12)"/>`:'<text x="80" y="40" fill="#6fb8d8" font-size="10">no data yet</text>'}
+function logStats(){const v=+$('inViews').value||0,e=+$('inEarn').value||0,n=+$('inVids').value||0;if(!v&&!e&&!n)return;
+  stats.push({d:Date.now(),views:v,earn:e,vids:n});store.set('stats',stats);['inViews','inEarn','inVids'].forEach(i=>$(i).value='');renderStats();log('s',`Logged ${v} views, $${e}, ${n} videos`)}
+function resetStats(){if(confirm('Reset all content farm numbers?')){stats=[];store.set('stats',stats);renderStats()}}
+renderStats();
+
+/* ---------- settings ---------- */
+function toggleSettings(on){$('settings').style.display=on?'flex':'none';if(on){$('sName').value=cfg.name;$('sCity').value=cfg.city||'';$('sVoice').value=cfg.voice}}
+function saveSettings(){cfg.name=$('sName').value.trim()||'Sir';cfg.city=$('sCity').value.trim();cfg.voice=$('sVoice').value;store.set('cfg',cfg);loadVoices();updateDiag();toggleSettings(false);say('Settings saved.')}
+
+/* ---------- diagnostics & clock ---------- */
+const boot=Date.now();
+function updateDiag(){$('cores').textContent=navigator.hardwareConcurrency||'?';$('mem').textContent=navigator.deviceMemory?navigator.deviceMemory+' GB+':'n/a';
+  $('net').textContent=navigator.onLine?'ONLINE':'OFFLINE';$('aicore').textContent=PROXY?'WEB LINKED':'NO WEB LINK'}
+updateDiag();addEventListener('online',updateDiag);addEventListener('offline',updateDiag);
+if(navigator.getBattery)navigator.getBattery().then(b=>{const f=()=>$('bat').textContent=Math.round(b.level*100)+'%'+(b.charging?' ⚡':'');f();b.onlevelchange=b.onchargingchange=f});else $('bat').textContent='AC';
+setInterval(()=>{const n=new Date();$('time').textContent=n.toLocaleTimeString();$('date').textContent=n.toLocaleDateString([], {weekday:'long',year:'numeric',month:'long',day:'numeric'}).toUpperCase();
+  const s=Math.floor((Date.now()-boot)/1000);$('uptime').textContent=[s/3600,s/60%60,s%60].map(x=>String(Math.floor(x)).padStart(2,'0')).join(':');
+  $('b1').style.width=(30+Math.random()*50)+'%';$('b2').style.width=(60+Math.random()*35)+'%'},1000);
+
+/* ---------- arc reactor HUD ---------- */
+const cv=$('core'),cx=cv.getContext('2d');const pts=[...Array(220)].map(()=>({a:Math.random()*6.283,r:Math.random()*110,s:(Math.random()-.5)*.01}));
+function draw(t){const W=600,C=300;cx.clearRect(0,0,W,W);const pulse=speaking?1+Math.sin(t/80)*.06:1+Math.sin(t/600)*.02;
+  cx.save();cx.translate(C,C);cx.scale(pulse,pulse);
+  const ring=(r,w,a0,a1,col,blur)=>{cx.beginPath();cx.arc(0,0,r,a0,a1);cx.strokeStyle=col;cx.lineWidth=w;cx.shadowBlur=blur||12;cx.shadowColor='#3fd0ff';cx.stroke()};
+  ring(250,1,0,6.283,'rgba(63,208,255,.35)');
+  for(let i=0;i<72;i++){const a=i/72*6.283+t/9000;cx.beginPath();cx.moveTo(Math.cos(a)*232,Math.sin(a)*232);cx.lineTo(Math.cos(a)*(i%6?240:248),Math.sin(a)*(i%6?240:248));cx.strokeStyle='rgba(63,208,255,.6)';cx.lineWidth=2;cx.stroke()}
+  for(let k=0;k<4;k++){const a=t/1500*(k%2?-1:1)+k*1.57;ring(205,4,a,a+.9,'#3fd0ff')}
+  for(let k=0;k<3;k++){const a=-t/900+k*2.09;ring(175,2,a,a+1.4,'rgba(26,140,255,.9)')}
+  ring(150,1.5,0,6.283,'rgba(63,208,255,.5)');
+  pts.forEach(p=>{p.a+=p.s+(speaking?.01:0);const x=Math.cos(p.a)*p.r,y=Math.sin(p.a)*p.r;cx.fillStyle='rgba(160,235,255,.8)';cx.shadowBlur=6;cx.fillRect(x,y,2,2)});
+  const g=cx.createRadialGradient(0,0,0,0,0,70);g.addColorStop(0,speaking?'rgba(220,250,255,.95)':'rgba(140,230,255,.6)');g.addColorStop(1,'rgba(63,208,255,0)');cx.fillStyle=g;cx.beginPath();cx.arc(0,0,70,0,6.283);cx.fill();
+  cx.restore();requestAnimationFrame(draw)}
+requestAnimationFrame(draw);
+log('s','J.A.R.V.I.S. loaded. Click ACTIVATE and allow the microphone.');
+</script>
+</body>
+</html>
