@@ -38,6 +38,10 @@ import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.List;
+import java.io.File;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
@@ -57,6 +61,7 @@ public class MainActivity extends Activity {
     private boolean wantListening = false;
     private boolean speaking = false;
     private final Handler main = new Handler(Looper.getMainLooper());
+    private final Map<String, CountDownLatch> synthWait = new ConcurrentHashMap<>();
     private OutputStream saveOut;
     private Uri saveUri;
 
@@ -175,9 +180,9 @@ public class MainActivity extends Activity {
             }
         });
         tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
-            @Override public void onStart(String id) { speaking = true; main.post(() -> stopRecognizer()); }
-            @Override public void onDone(String id) { afterSpeech(); }
-            @Override public void onError(String id) { afterSpeech(); }
+            @Override public void onStart(String id) { if (id.startsWith("syn")) return; speaking = true; main.post(() -> stopRecognizer()); }
+            @Override public void onDone(String id) { if (id.startsWith("syn")) { CountDownLatch l = synthWait.remove(id); if (l != null) l.countDown(); return; } afterSpeech(); }
+            @Override public void onError(String id) { if (id.startsWith("syn")) { CountDownLatch l = synthWait.remove(id); if (l != null) l.countDown(); return; } afterSpeech(); }
         });
 
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -324,6 +329,28 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void openUrl(String url) { main.post(() -> openExternal(url)); }
 
         @JavascriptInterface public boolean openApp(String name) { return openAppByName(name); }
+
+        // ----- turn text into a WAV voice clip (so the narration can be recorded into videos) -----
+        @JavascriptInterface public String synth(String text, float rate, float pitch) {
+            if (!ttsReady) return "";
+            try {
+                String id = "syn" + System.nanoTime();
+                File f = new File(getCacheDir(), id + ".wav");
+                CountDownLatch latch = new CountDownLatch(1);
+                synthWait.put(id, latch);
+                tts.setSpeechRate(rate);
+                tts.setPitch(pitch);
+                int ok = tts.synthesizeToFile(text, new Bundle(), f, id);
+                if (ok != TextToSpeech.SUCCESS) { synthWait.remove(id); return ""; }
+                latch.await(20, TimeUnit.SECONDS);
+                tts.setSpeechRate(1.0f);
+                tts.setPitch(0.9f);
+                if (!f.exists()) return "";
+                byte[] bytes = java.nio.file.Files.readAllBytes(f.toPath());
+                f.delete();
+                return Base64.encodeToString(bytes, Base64.NO_WRAP);
+            } catch (Exception e) { return ""; }
+        }
 
         @JavascriptInterface public void copy(String text) {
             main.post(() -> {
